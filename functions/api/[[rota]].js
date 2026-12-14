@@ -373,7 +373,7 @@ export async function onRequest(context) {
   const caminho = url.pathname.replace(/\/+$/, '');
   const metodo = request.method;
   try {
-    if (!env.DB) throw new Erro(503, 'Falta ligar o banco D1 (binding "DB") no Cloudflare Pages.');
+    if (!env.DB) throw new Erro(503, 'Falta ligar o banco D1 (binding "DB") no Cloudflare (wrangler.toml).');
     // Só as páginas deste site usam a API pelo navegador (o PC não manda Origin)
     const origem = request.headers.get('Origin');
     if (origem && origem !== url.origin) throw new Erro(403, 'Origem não permitida.');
