@@ -1,0 +1,11 @@
+{
+  "name": "camada-projecao-visitantes",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Camada nativa da Studio de Projeção NT: janela transparente, sem bordas, sempre por cima dos outros programas, no monitor escolhido. Iniciada em segundo plano pelo servidor (não abrir manualmente).",
+  "main": "main.js",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "electron": "^33.2.1"
+  }
+}

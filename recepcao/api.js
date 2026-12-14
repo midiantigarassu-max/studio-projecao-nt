@@ -1,0 +1,180 @@
+// =====================================================================
+//  api.js — fala com a NUVEM (cadastrar-recepcao.pages.dev) ou com o PC (rede da igreja).
+//  Os dois lados têm a mesma "cara" para o app. Sem internet/sem PC, os cadastros
+//  ficam numa fila neste celular e são enviados sozinhos quando a conexão voltar.
+// =====================================================================
+
+/** Aberto pelo PC (http://IP:porta/recepcao/) = rede local; senão = nuvem. */
+export const LOCAL = location.pathname.startsWith('/recepcao/');
+
+const ler = (k, p = '') => { try { return localStorage.getItem(k) ?? p; } catch { return p; } };
+const gravar = (k, v) => { try { if (v === null || v === undefined || v === '') localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* sem armazenamento */ } };
+
+const CHAVE_TOKEN = LOCAL ? 'mbv-token' : 'rec-token-nuvem';
+let token = ler(CHAVE_TOKEN);
+export const temToken = () => Boolean(token);
+
+export class ErroApi extends Error {
+  constructor(msg, status) { super(msg); this.status = status; }
+}
+
+let aoSair = () => {};
+export function quandoSessaoExpirar(fn) { aoSair = fn; }
+
+async function pedir(caminho, { metodo = 'GET', corpo } = {}) {
+  let r;
+  try {
+    r = await fetch(caminho, {
+      method: metodo,
+      headers: { ...(corpo ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: corpo ? JSON.stringify(corpo) : undefined,
+      cache: 'no-store',
+    });
+  } catch {
+    throw new ErroApi('Sem conexão.', 0);
+  }
+  const dados = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    if (r.status === 401 && !caminho.endsWith('/login')) { token = ''; gravar(CHAVE_TOKEN, ''); aoSair(); }
+    throw new ErroApi(dados.erro || `Erro ${r.status}`, r.status);
+  }
+  return dados;
+}
+
+const q = (l) => new URLSearchParams({ tipo: l.tipo, culto: l.culto, data: l.data }).toString();
+const ms = (iso) => { const t = Date.parse(iso || ''); return Number.isFinite(t) ? t : Date.now(); };
+
+// ----------------------------- estado e login -----------------------------
+
+export async function estado() {
+  if (!LOCAL) return pedir('/api/estado');
+  const s = await pedir('/api/status');
+  let sessao = false;
+  if (token) sessao = (await pedir('/api/sessao').catch(() => ({ valida: false }))).valida;
+  return {
+    titulo: s.titulo, cultos: s.cultos || [], idadeCrianca: s.idadeCrianca || 18, pcOnline: true,
+    senhaDefinida: s.senhaObrigatoria, sessao: sessao || (!s.senhaObrigatoria && Boolean(token)), pc: s.computador,
+  };
+}
+
+async function pbkdf2(senha, salHex, iteracoes) {
+  const sal = new Uint8Array(salHex.match(/../g).map((h) => parseInt(h, 16)));
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(senha), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: sal, iterations: iteracoes }, base, 256);
+  return [...new Uint8Array(bits)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** Nuvem: o celular calcula o PBKDF2 (igual ao PC) e manda só o resultado; a senha não sai do aparelho. */
+export async function entrar(senha, info, aparelho) {
+  let r;
+  if (LOCAL) r = await pedir('/api/login', { metodo: 'POST', corpo: { senha } });
+  else {
+    if (!info.sal) throw new ErroApi(info.pcConfigurado ? 'A senha da recepção ainda não foi criada no PC.' : 'Abra o programa no PC da projeção uma vez para ligar a nuvem.', 409);
+    if (!crypto?.subtle) throw new ErroApi('Este navegador é antigo demais. Atualize o Chrome/Safari.', 0);
+    r = await pedir('/api/login', { metodo: 'POST', corpo: { h: await pbkdf2(senha, info.sal, info.iteracoes || 200000), aparelho } });
+  }
+  token = r.token;
+  gravar(CHAVE_TOKEN, token);
+}
+
+export async function sair() {
+  await pedir(LOCAL ? '/api/logout' : '/api/sair', { metodo: 'POST', corpo: {} }).catch(() => {});
+  token = '';
+  gravar(CHAVE_TOKEN, '');
+}
+
+// ----------------------------- lista -----------------------------
+
+export async function listar(lista) {
+  if (!LOCAL) return pedir(`/api/visitantes?${q(lista)}`);
+  const [itens, sit] = await Promise.all([
+    pedir(`/api/visitantes?${q(lista)}`),
+    pedir('/api/recepcao/situacao').catch(() => null),
+  ]);
+  const mesma = sit?.lista && sit.lista.tipo === lista.tipo && sit.lista.culto === lista.culto && sit.lista.data === lista.data;
+  return {
+    pcOnline: true,
+    finalizadaEm: mesma ? sit.finalizadaEm : null,
+    itens: itens.map((v) => ({ ...v, criado: ms(v.criado_em), onde: 'pc' })),
+  };
+}
+
+const corpoCadastro = (lista, v) => ({ id: v.id, tipo: lista.tipo, culto: lista.culto, data: lista.data,
+  nome_completo: v.nome_completo, idade: v.idade, classificacao: v.classificacao, telefone: v.telefone, anonimo: v.anonimo });
+
+async function enviarCadastro(lista, v) {
+  const r = await pedir('/api/visitantes', { metodo: 'POST', corpo: corpoCadastro(lista, v) });
+  return { ...v, onde: LOCAL ? 'pc' : (r.onde || 'nuvem') };
+}
+
+export const apagar = (id) => pedir(`/api/visitantes/${encodeURIComponent(id)}`, { metodo: 'DELETE' });
+
+export const finalizar = (lista, finalizada = true) => (LOCAL
+  ? pedir('/api/recepcao/finalizar', { metodo: 'POST', corpo: { lista, finalizada } })
+  : pedir('/api/finalizar', { metodo: 'POST', corpo: { lista, finalizada } }));
+
+export const listaNova = (lista) => (LOCAL
+  ? pedir('/api/recepcao/nova', { metodo: 'POST', corpo: lista })
+  : pedir('/api/nova', { metodo: 'POST', corpo: { lista } }));
+
+export const presenca = (aparelho, nome, lista) => (LOCAL
+  ? pedir('/api/recepcao/presenca', { metodo: 'POST', corpo: { aparelho, nome, lista } })
+  : pedir('/api/presenca', { metodo: 'POST', corpo: { aparelho, nome, lista } }));
+
+// ----------------------------- chat -----------------------------
+
+export const lerChat = (depois = 0) => pedir(`/api/chat?depois=${depois}`);
+export const enviarChat = (aparelho, autor, texto) => pedir('/api/chat', { metodo: 'POST', corpo: { origem: 'recepcao', aparelho, autor, texto } });
+
+// ----------------------------- fila (sem internet / sem PC) -----------------------------
+
+const CHAVE_FILA = LOCAL ? 'rec-fila-local' : 'rec-fila-nuvem';
+
+export function fila() {
+  try { return JSON.parse(ler(CHAVE_FILA, '[]')) || []; } catch { return []; }
+}
+function gravarFila(itens) { gravar(CHAVE_FILA, itens.length ? JSON.stringify(itens) : ''); }
+
+export function novoId() {
+  if (crypto?.randomUUID) return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
+  const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
+/** Cadastra; sem conexão, guarda na fila e devolve { onde: 'fila' }. Erros de validação sobem. */
+export async function cadastrar(lista, v) {
+  try {
+    return await enviarCadastro(lista, v);
+  } catch (e) {
+    if (e.status !== 0 && e.status < 500) throw e;
+    gravarFila([...fila(), { lista, v: { ...v, criado: Date.now() } }]);
+    return { ...v, criado: Date.now(), onde: 'fila' };
+  }
+}
+
+export function tirarDaFila(id) { gravarFila(fila().filter((f) => f.v.id !== id)); }
+
+let enviandoFila = false;
+/** Tenta mandar o que está na fila. Devolve quantos foram. */
+export async function esvaziarFila() {
+  if (enviandoFila || !token) return 0;
+  enviandoFila = true;
+  let enviados = 0;
+  try {
+    for (const item of fila()) {
+      try {
+        await enviarCadastro(item.lista, item.v);
+      } catch (e) {
+        if (e.status === 0 || e.status >= 500 || e.status === 401) break; // ainda sem conexão: tenta depois
+        // recusado (ex.: dado inválido): tira da fila para não travar os outros
+      }
+      tirarDaFila(item.v.id);
+      enviados += 1;
+    }
+  } finally {
+    enviandoFila = false;
+  }
+  return enviados;
+}

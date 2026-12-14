@@ -1,0 +1,79 @@
+/* =====================================================================
+   palco.css — o "palco" da projeção (usado na tela de projeção E nas
+   pré-visualizações da Operação, para as duas ficarem idênticas).
+   ===================================================================== */
+
+.palco {
+  position: absolute; left: 0; top: 0;
+  width: 1920px; height: 1080px;
+  transform-origin: 0 0;
+  overflow: hidden;
+  contain: layout paint;
+}
+.palco__fundo, .palco__textos, .palco__texto, .palco__fundo-item { position: absolute; inset: 0; }
+.palco__fundo-item { opacity: var(--opac, 1); overflow: hidden; }
+.palco__midia {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: cover; transform-origin: center; pointer-events: none; user-select: none;
+}
+.palco__sobreposicao { position: absolute; inset: 0; }
+
+.palco__area { position: absolute; display: flex; }
+.palco__bloco {
+  flex: none; max-width: none;
+  display: flex; flex-direction: column;
+  white-space: nowrap;
+  font-kerning: normal;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+.palco__titulo { display: block; max-width: none; }
+.palco__grade { display: grid; align-items: start; justify-content: center; width: max-content; }
+.palco__coluna { display: flex; flex-direction: column; min-width: 0; }
+.palco__nome { display: block; }
+.palco__nome--novo { animation: palco-novo .9s cubic-bezier(.2,.7,.2,1); }
+@keyframes palco-novo { from { opacity: 0; transform: translateY(18px); } }
+
+/* Pré-visualização: xadrez discreto = área transparente (aparece o que está por trás) */
+.palco--previa {
+  background-color: #0b1120;
+  background-image:
+    linear-gradient(45deg, #121a2e 25%, transparent 25%), linear-gradient(-45deg, #121a2e 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #121a2e 75%), linear-gradient(-45deg, transparent 75%, #121a2e 75%);
+  background-size: 64px 64px;
+  background-position: 0 0, 0 32px, 32px -32px, -32px 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .palco__nome--novo { animation: none; }
+}
+
+/* Embrulhos do título e dos nomes: recebem as animações contínuas */
+.palco__anim { display: block; max-width: none; transform-origin: center; }
+
+/* Degradê animado (texto ou fundo) */
+@keyframes palco-grad { from { background-position: 0% 0%; } to { background-position: 100% 100%; } }
+
+/* Animações contínuas: vai e volta suave, acende e apaga, brilho… (intensidade e velocidade via variáveis) */
+@keyframes palco-flutuar { 0%, 100% { transform: translateY(calc(var(--amp) * -1)); } 50% { transform: translateY(var(--amp)); } }
+@keyframes palco-deslizar { 0%, 100% { transform: translateX(calc(var(--amp) * -1)); } 50% { transform: translateX(var(--amp)); } }
+@keyframes palco-pulsar { 0%, 100% { transform: scale(1); } 50% { transform: scale(var(--escala)); } }
+@keyframes palco-piscar { 0%, 100% { opacity: 1; } 50% { opacity: var(--min); } }
+@keyframes palco-brilhar {
+  0%, 100% { filter: drop-shadow(0 0 0 transparent) brightness(1); }
+  50% { filter: drop-shadow(0 0 var(--glow) var(--cor-brilho)) brightness(var(--claro)); }
+}
+/* Apaga e acende (some de vez e volta), estica e volta (largura), respirar (cresce e encolhe devagar) */
+@keyframes palco-sumir { 0%, 12%, 100% { opacity: 1; } 45%, 62% { opacity: 0; } }
+@keyframes palco-esticar { 0%, 100% { transform: scaleX(1); } 50% { transform: scaleX(var(--estica, 1.2)); } }
+@keyframes palco-respirar { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(var(--escala)); opacity: .82; } }
+@keyframes palco-balancar { 0%, 100% { transform: rotate(calc(var(--rot) * -1)); } 50% { transform: rotate(var(--rot)); } }
+
+/* Prévia da Operação: dá para clicar no título/nomes e editar ali */
+.palco--previa .palco__titulo, .palco--previa .palco__nome { cursor: text; border-radius: 10px; }
+.palco--previa .palco__titulo:hover, .palco--previa .palco__nome:hover { outline: 10px dashed #93c5fdcc; outline-offset: 10px; }
+.palco--previa .palco__anim { cursor: pointer; }
+.palco--previa .palco__editando, .palco--previa .palco__editando:hover {
+  outline: 6px solid #60a5fa; outline-offset: 8px; background: #2563eb33; caret-color: #fff;
+  -webkit-text-fill-color: currentColor; cursor: text; user-select: text; -webkit-user-select: text;
+}

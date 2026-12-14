@@ -1,0 +1,609 @@
+// =====================================================================
+//  app.js — telas da recepção no celular: entrada, senha, cadastro, visitantes e chat.
+//  Todo texto vindo de fora entra com textContent (nada de innerHTML com dados).
+// =====================================================================
+
+import * as api from './api.js';
+
+const $ = (id) => document.getElementById(id);
+const DIAS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+
+function el(tag, attrs = {}, ...filhos) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (k === 'texto') e.textContent = v;
+    else if (v !== null && v !== undefined && v !== false) e.setAttribute(k, v === true ? '' : v);
+  }
+  e.append(...filhos.filter((f) => f !== null && f !== undefined && f !== false));
+  return e;
+}
+
+const ler = (k, p = '') => { try { return localStorage.getItem(k) ?? p; } catch { return p; } };
+const gravar = (k, v) => { try { localStorage.setItem(k, v); } catch { /* sem armazenamento */ } };
+
+function hojeISO(d = new Date()) {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+function rotuloData(iso) {
+  const [a, m, d] = String(iso).split('-').map(Number);
+  if (!a) return '';
+  const dm = `${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}`;
+  return iso === hojeISO() ? `Hoje, ${dm}` : `${DIAS[new Date(a, m - 1, d).getDay()]}, ${dm}`;
+}
+const minutos = (h) => { const [a, b] = String(h).split(':').map(Number); return a * 60 + (b || 0); };
+function cultoAutomatico(cultos, agora = new Date()) {
+  const hoje = (cultos || []).filter((c) => Number(c.dia) === agora.getDay());
+  if (!hoje.length) return null;
+  const m = agora.getHours() * 60 + agora.getMinutes();
+  return hoje.reduce((a, b) => (Math.abs(minutos(b.hora) - m) < Math.abs(minutos(a.hora) - m) ? b : a));
+}
+const mesma = (a, b) => Boolean(a && b) && a.tipo === b.tipo && a.culto === b.culto && a.data === b.data;
+
+// ----------------------------- estado do app -----------------------------
+
+const E = {
+  info: null,          // /api/estado
+  lista: null,         // {tipo, culto, data}
+  itens: [],           // visitantes da lista (PC + nuvem + fila)
+  finalizadaEm: null,
+  aba: 'cadastro',
+  conexao: 'conectando', // ok | sem
+  chat: [], chatUltimo: 0,
+  crianca: false,
+};
+
+let aparelho = ler('rec-aparelho');
+if (!/^[A-Za-z0-9_-]{6,40}$/.test(aparelho)) { aparelho = api.novoId().replace(/-/g, '').slice(0, 16); gravar('rec-aparelho', aparelho); }
+const nomeAparelho = () => ler('rec-aparelho-nome', '') || 'Celular da recepção';
+
+function mostrarTela(qual) {
+  for (const v of ['entrada', 'senha', 'app']) $(`v-${v}`).hidden = v !== qual;
+  window.scrollTo(0, 0);
+}
+
+// ----------------------------- aviso rápido e confirmação -----------------------------
+
+let timerAviso;
+function avisar(texto, { tipo = 'ok', acao, aoClicar, tempo = 3500 } = {}) {
+  clearTimeout(timerAviso);
+  $('aviso').dataset.tipo = tipo;
+  $('aviso-texto').textContent = texto;
+  const b = $('aviso-acao');
+  b.hidden = !acao;
+  b.textContent = acao || '';
+  b.onclick = () => { $('aviso').hidden = true; aoClicar?.(); };
+  $('aviso').hidden = false;
+  timerAviso = setTimeout(() => { $('aviso').hidden = true; }, tempo);
+}
+
+function confirmar(titulo, texto, botao = 'Confirmar') {
+  return new Promise((ok) => {
+    $('f-conf-titulo').textContent = titulo;
+    $('f-conf-texto').textContent = texto;
+    $('f-conf-sim').textContent = botao;
+    $('f-confirmar').hidden = false;
+    $('f-conf-sim').focus();
+    const fim = (v) => { $('f-confirmar').hidden = true; $('f-conf-sim').onclick = null; $('f-conf-nao').onclick = null; ok(v); };
+    $('f-conf-sim').onclick = () => fim(true);
+    $('f-conf-nao').onclick = () => fim(false);
+  });
+}
+
+// ----------------------------- conexão -----------------------------
+
+function pilula(alvo) {
+  const fila = api.fila().length;
+  let cor = 'verde', texto = 'Online';
+  if (E.conexao === 'sem') { cor = 'ambar'; texto = fila ? `Sem conexão · ${fila} na fila` : 'Sem conexão'; }
+  else if (api.LOCAL) texto = 'Rede da igreja';
+  else if (E.info && !E.info.pcOnline) { cor = 'azul'; texto = 'Online · PC desligado'; }
+  if (E.conexao !== 'sem' && fila) texto += ` · ${fila} na fila`;
+  alvo.dataset.cor = cor;
+  alvo.textContent = texto;
+}
+
+function marcarConexao(ok) {
+  const antes = E.conexao;
+  E.conexao = ok ? 'ok' : 'sem';
+  pilula($('a-pilula'));
+  if (ok && antes === 'sem') sincronizarFila();
+}
+
+async function sincronizarFila() {
+  if (!api.fila().length) return;
+  const n = await api.esvaziarFila();
+  if (n) { avisar(`${n} cadastro(s) da fila enviado(s)`); await carregarLista(); }
+  pilula($('a-pilula'));
+}
+
+// ----------------------------- entrada (link da internet) -----------------------------
+
+async function carregarInfo() {
+  try {
+    E.info = await api.estado();
+    marcarConexao(true);
+  } catch (e) {
+    marcarConexao(false);
+    if (!E.info) E.info = { titulo: 'Boas-Vindas', cultos: JSON.parse(ler('rec-cultos', '[]') || '[]'), pcOnline: false, sessao: api.temToken() };
+  }
+  if (E.info.cultos?.length) gravar('rec-cultos', JSON.stringify(E.info.cultos));
+  return E.info;
+}
+
+function renderizarEntrada() {
+  const i = E.info || {};
+  pilula($('e-pilula'));
+  const aviso = $('e-aviso');
+  if (E.conexao === 'sem') {
+    aviso.dataset.cor = 'ambar';
+    $('e-aviso-titulo').textContent = 'Sem internet agora';
+    $('e-aviso-texto').textContent = 'Pode entrar e cadastrar: o celular guarda os nomes e envia quando a internet voltar.';
+  } else if (i.pcOnline) {
+    aviso.dataset.cor = 'verde';
+    $('e-aviso-titulo').textContent = 'Computador da projeção ligado';
+    $('e-aviso-texto').textContent = `Visto há ${Math.max(1, i.pcVistoHa || 1)} s · os nomes chegam em segundos.`;
+  } else {
+    aviso.dataset.cor = 'ambar';
+    $('e-aviso-titulo').textContent = i.pcConfigurado === false ? 'Computador da projeção ainda não ligado à nuvem' : 'Computador da projeção desligado';
+    $('e-aviso-texto').textContent = 'Pode cadastrar: os nomes ficam guardados na nuvem e entram sozinhos quando ele ligar.';
+  }
+  const rede = $('e-rede');
+  rede.textContent = i.pcOnline ? 'Disponível' : 'Desligado';
+  rede.className = `selo ${i.pcOnline ? 'selo--verde' : 'selo--cinza'}`;
+}
+
+$('e-entrar').addEventListener('click', () => {
+  if (api.temToken()) return abrirApp();
+  mostrarTela('senha');
+  $('s-modo').textContent = api.LOCAL ? 'Conectado pela rede da igreja' : 'Online · os nomes vão pela nuvem';
+  setTimeout(() => $('s-senha').focus(), 50);
+});
+
+$('e-compartilhar').addEventListener('click', async () => {
+  const url = `${location.origin}/`;
+  const dados = { title: 'Recepção de visitantes', text: 'Link para cadastrar os visitantes:', url };
+  try {
+    if (navigator.share) { await navigator.share(dados); return; }
+  } catch { return; }
+  try { await navigator.clipboard.writeText(url); avisar('Link copiado'); } catch { avisar(url, { tempo: 8000 }); }
+});
+
+// ----------------------------- senha -----------------------------
+
+$('s-voltar').addEventListener('click', () => (api.LOCAL ? null : (mostrarTela('entrada'), renderizarEntrada())));
+$('s-form').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const senha = $('s-senha').value;
+  if (!senha) { $('s-erro').textContent = 'Digite a senha.'; return; }
+  $('s-entrar').disabled = true;
+  $('s-entrar').textContent = 'Conferindo…';
+  $('s-erro').textContent = '';
+  try {
+    if (!api.LOCAL) await carregarInfo();
+    await api.entrar(senha, E.info || {}, aparelho);
+    $('s-senha').value = '';
+    await abrirApp();
+  } catch (e) {
+    $('s-erro').textContent = e.status === 0 ? 'Sem conexão. Confira a internet e tente de novo.' : e.message;
+  } finally {
+    $('s-entrar').disabled = false;
+    $('s-entrar').textContent = 'Entrar';
+  }
+});
+
+api.quandoSessaoExpirar(() => {
+  mostrarTela('senha');
+  $('s-erro').textContent = 'Sessão expirada (a senha pode ter mudado). Entre novamente.';
+});
+
+// ----------------------------- lista (culto + data) -----------------------------
+
+function listaGuardada() {
+  try {
+    const l = JSON.parse(ler('rec-lista', 'null'));
+    return l && l.data === hojeISO() ? l : null;
+  } catch { return null; }
+}
+
+function definirLista(l) {
+  E.lista = l;
+  gravar('rec-lista', JSON.stringify(l));
+  E.itens = [];
+  E.finalizadaEm = null;
+  renderizarLista();
+  carregarLista();
+  enviarPresenca();
+}
+
+function renderizarLista() {
+  const l = E.lista;
+  $('c-travada').hidden = !l;
+  $('c-escolher').hidden = Boolean(l);
+  $('c-form').hidden = !l;
+  if (l) {
+    $('c-lista-nome').textContent = l.tipo === 'evento' ? `Evento: ${l.culto}` : l.culto;
+    $('c-lista-det').textContent = `${rotuloData(l.data)} · ${E.finalizadaEm ? 'recepção finalizada' : 'recepção servindo'}`;
+    $('v-lista').textContent = `${l.tipo === 'evento' ? 'Evento: ' : ''}${l.culto} · ${rotuloData(l.data)}`;
+  }
+}
+
+let escolha = null;
+function abrirEscolha() {
+  const cultos = E.info?.cultos || [];
+  const hoje = new Date().getDay();
+  const ordem = [...cultos].sort((a, b) => (Number(a.dia) === hoje ? -1 : 0) - (Number(b.dia) === hoje ? -1 : 0));
+  escolha = E.lista ? { ...E.lista } : (() => { const c = cultoAutomatico(cultos); return c ? { tipo: 'culto', culto: c.nome, data: hojeISO() } : { tipo: 'culto', culto: '', data: hojeISO() }; })();
+  const caixa = $('c-cultos');
+  const desenhar = () => {
+    caixa.replaceChildren(
+      ...ordem.map((c) => el('button', {
+        type: 'button', class: 'chip', 'aria-pressed': String(escolha.tipo === 'culto' && escolha.culto === c.nome),
+        onclick: () => { escolha = { ...escolha, tipo: 'culto', culto: c.nome }; desenhar(); },
+      }, `${c.nome} · ${c.hora}`)),
+      el('button', {
+        type: 'button', class: 'chip', 'aria-pressed': String(escolha.tipo === 'evento'),
+        onclick: () => { escolha = { ...escolha, tipo: 'evento', culto: '' }; desenhar(); setTimeout(() => $('c-evento').focus(), 30); },
+      }, 'Evento'),
+    );
+    $('c-evento-campo').hidden = escolha.tipo !== 'evento';
+  };
+  $('c-data').value = escolha.data;
+  $('c-evento').value = escolha.tipo === 'evento' ? escolha.culto : '';
+  $('c-escolher-erro').textContent = '';
+  desenhar();
+  $('c-travada').hidden = true;
+  $('c-escolher').hidden = false;
+  $('c-form').hidden = true;
+}
+
+$('c-trocar').addEventListener('click', abrirEscolha);
+$('c-confirmar').addEventListener('click', () => {
+  const l = { ...escolha, data: $('c-data').value || hojeISO() };
+  if (l.tipo === 'evento') l.culto = $('c-evento').value.replace(/\s+/g, ' ').trim();
+  if (!l.culto) { $('c-escolher-erro').textContent = l.tipo === 'evento' ? 'Escreva o nome do evento.' : 'Escolha o culto.'; return; }
+  definirLista(l);
+  setTimeout(() => $('c-nome').focus(), 50);
+});
+
+// ----------------------------- cadastro -----------------------------
+
+function classificar(crianca) {
+  E.crianca = crianca;
+  $('c-adulto').setAttribute('aria-pressed', String(!crianca));
+  $('c-crianca').setAttribute('aria-pressed', String(crianca));
+}
+$('c-adulto').addEventListener('click', () => classificar(false));
+$('c-crianca').addEventListener('click', () => classificar(true));
+$('c-mais').addEventListener('click', () => {
+  const abrir = $('c-detalhes').hidden;
+  $('c-detalhes').hidden = !abrir;
+  $('c-mais').setAttribute('aria-expanded', String(abrir));
+  $('c-mais').textContent = abrir ? 'Menos' : '+ Detalhes';
+});
+$('c-telefone').addEventListener('input', (e) => {
+  const d = e.target.value.replace(/\D/g, '').slice(0, 11);
+  e.target.value = d.length > 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`
+    : d.length > 6 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`
+      : d.length > 2 ? `(${d.slice(0, 2)}) ${d.slice(2)}` : d;
+});
+
+$('c-form').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  if (!E.lista) return abrirEscolha();
+  const anonimo = $('c-anonimo').checked;
+  const nome = $('c-nome').value.replace(/\s+/g, ' ').trim();
+  const idadeTxt = $('c-idade').value.trim();
+  const idade = idadeTxt === '' ? null : Number(idadeTxt);
+  $('c-erro').textContent = '';
+  if (!anonimo && nome.length < 2) { $('c-erro').textContent = 'Escreva o nome do visitante (ou marque Anônimo em + Detalhes).'; $('c-nome').focus(); return; }
+  if (idade !== null && !(Number.isInteger(idade) && idade >= 0 && idade <= 130)) { $('c-erro').textContent = 'Idade inválida.'; return; }
+  const v = {
+    id: api.novoId(), nome_completo: anonimo ? null : nome, idade, anonimo: anonimo ? 1 : 0,
+    classificacao: E.crianca ? 'crianca' : (idade !== null ? null : 'adulto'),
+    telefone: $('c-telefone').value.trim() || null,
+  };
+  $('c-cadastrar').disabled = true;
+  try {
+    const r = await api.cadastrar(E.lista, v);
+    E.itens = [{ ...v, criado: Date.now(), onde: r.onde }, ...E.itens.filter((x) => x.id !== v.id)];
+    $('c-nome').value = '';
+    $('c-idade').value = '';
+    $('c-telefone').value = '';
+    $('c-anonimo').checked = false;
+    $('c-detalhes').hidden = true;
+    $('c-mais').setAttribute('aria-expanded', 'false');
+    $('c-mais').textContent = '+ Detalhes';
+    classificar(false);
+    renderizarItens();
+    if (r.onde === 'fila') marcarConexao(false);
+    avisar(`${anonimo ? 'Visitante anônimo' : nome} cadastrado${r.onde === 'fila' ? ' · na fila' : ''}`, {
+      acao: 'Desfazer', tempo: 5000,
+      aoClicar: () => apagarItem(v.id, false),
+    });
+    $('c-nome').focus();
+  } catch (e) {
+    $('c-erro').textContent = e.message;
+  } finally {
+    $('c-cadastrar').disabled = false;
+  }
+});
+
+// ----------------------------- lista de visitantes -----------------------------
+
+async function carregarLista() {
+  if (!E.lista || !api.temToken()) return;
+  const pedida = E.lista;
+  try {
+    const r = await api.listar(pedida);
+    if (!mesma(pedida, E.lista)) return;
+    if (E.info) E.info.pcOnline = r.pcOnline;
+    E.itens = r.itens;
+    E.finalizadaEm = r.finalizadaEm;
+    marcarConexao(true);
+  } catch (e) {
+    if (e.status === 0 || e.status >= 500) marcarConexao(false);
+  }
+  renderizarItens();
+}
+
+function itensComFila() {
+  const daFila = api.fila().filter((f) => mesma(f.lista, E.lista)).map((f) => ({ ...f.v, onde: 'fila' }));
+  const ids = new Set(E.itens.map((v) => v.id));
+  return [...daFila.filter((v) => !ids.has(v.id)), ...E.itens].sort((a, b) => (b.criado || 0) - (a.criado || 0));
+}
+
+const ONDE = { pc: 'no PC', nuvem: 'na nuvem', fila: 'na fila' };
+function detalhe(v) {
+  const p = [];
+  if (v.anonimo) p.push('anônimo');
+  p.push(v.classificacao === 'crianca' ? 'criança' : 'adulto');
+  if (v.idade !== null && v.idade !== undefined) p.push(`${v.idade} anos`);
+  if (v.telefone) p.push(v.telefone);
+  return p.join(' · ');
+}
+const nomeDe = (v) => (v.anonimo ? 'Visitante anônimo' : v.nome_completo);
+
+function linha(v, n, comApagar) {
+  return el('li', {},
+    n ? el('span', { class: 'n', texto: String(n) }) : null,
+    el('div', { class: 'quem' }, el('b', { texto: nomeDe(v) }), el('span', { texto: detalhe(v) })),
+    el('span', { class: 'onde', 'data-onde': v.onde, texto: ONDE[v.onde] || '' }),
+    comApagar ? el('button', {
+      type: 'button', class: 'icone-btn', style: 'border:0;background:transparent', 'aria-label': `Apagar ${nomeDe(v)}`,
+      onclick: () => apagarItem(v.id, true),
+    }, iconeLixo()) : null,
+  );
+}
+
+function iconeLixo() {
+  const ns = 'http://www.w3.org/2000/svg';
+  const s = document.createElementNS(ns, 'svg');
+  s.setAttribute('width', '18'); s.setAttribute('height', '18'); s.setAttribute('viewBox', '0 0 24 24');
+  s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor'); s.setAttribute('stroke-width', '2');
+  s.setAttribute('stroke-linecap', 'round'); s.setAttribute('aria-hidden', 'true');
+  const p = document.createElementNS(ns, 'path');
+  p.setAttribute('d', 'M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14');
+  s.append(p);
+  return s;
+}
+
+function renderizarItens() {
+  const todos = itensComFila();
+  const vazio = (t) => el('li', {}, el('p', { class: 'vazio', texto: t }));
+  $('c-recentes').replaceChildren(...(todos.length ? todos.slice(0, 4).map((v) => linha(v, 0, false)) : [vazio('Ninguém cadastrado ainda nesta lista.')]));
+  $('v-itens').replaceChildren(...(todos.length ? todos.map((v, i) => linha(v, todos.length - i, true)) : [vazio('Nenhum visitante nesta lista.')]));
+  $('v-total').textContent = String(todos.length);
+  $('v-criancas').textContent = String(todos.filter((v) => v.classificacao === 'crianca').length);
+  $('v-anonimos').textContent = String(todos.filter((v) => v.anonimo).length);
+  $('n-visitantes').hidden = !todos.length;
+  $('n-visitantes').textContent = String(todos.length);
+  const fin = Boolean(E.finalizadaEm);
+  $('v-situacao').dataset.cor = fin ? 'verde' : 'ambar';
+  $('v-situacao').textContent = fin ? 'Finalizada' : 'Servindo';
+  $('v-finalizar').hidden = fin;
+  $('v-finalizada').hidden = !fin;
+  $('v-finalizada-titulo').textContent = `Recepção finalizada · ${todos.length} ${todos.length === 1 ? 'nome' : 'nomes'}`;
+  renderizarLista();
+  pilula($('a-pilula'));
+}
+
+async function apagarItem(id, perguntar) {
+  const v = itensComFila().find((x) => x.id === id);
+  if (!v) return;
+  if (perguntar && !(await confirmar('Apagar cadastro?', `${nomeDe(v)} sai da lista${v.onde === 'pc' ? ' e da projeção' : ''}.`, 'Apagar'))) return;
+  E.itens = E.itens.filter((x) => x.id !== id);
+  if (v.onde === 'fila') api.tirarDaFila(id);
+  renderizarItens();
+  if (v.onde !== 'fila') {
+    try { await api.apagar(id); } catch (e) { avisar(`Não apagou: ${e.message}`, { tipo: 'erro' }); }
+    carregarLista();
+  }
+}
+
+$('c-ver-todos').addEventListener('click', () => irPara('visitantes'));
+
+$('v-copiar').addEventListener('click', async () => {
+  const nomes = itensComFila().filter((v) => !v.anonimo).reverse().map((v) => v.nome_completo);
+  if (!nomes.length) return avisar('Ainda não há nomes para copiar.', { tipo: 'erro' });
+  try { await navigator.clipboard.writeText(nomes.join('\n')); avisar(`${nomes.length} nome(s) copiado(s)`); } catch { avisar('Não foi possível copiar.', { tipo: 'erro' }); }
+});
+
+function relatorio() {
+  const todos = itensComFila().reverse();
+  const l = E.lista;
+  const linhas = [`*Visitantes — ${l.tipo === 'evento' ? 'Evento: ' : ''}${l.culto}*`, rotuloData(l.data), ''];
+  todos.forEach((v, i) => linhas.push(`${i + 1}. ${nomeDe(v)}${detalhe(v) ? ` (${detalhe(v)})` : ''}`));
+  const c = todos.filter((v) => v.classificacao === 'crianca').length;
+  linhas.push('', `Total: ${todos.length} · adultos: ${todos.length - c} · crianças: ${c}`);
+  return linhas.join('\n');
+}
+$('v-relatorio').addEventListener('click', async () => {
+  if (!E.lista) return;
+  const texto = relatorio();
+  try {
+    if (navigator.share) { await navigator.share({ title: 'Relatório de visitantes', text: texto }); return; }
+  } catch { return; }
+  try { await navigator.clipboard.writeText(texto); avisar('Relatório copiado'); } catch { avisar('Não foi possível copiar.', { tipo: 'erro' }); }
+});
+
+$('v-finalizar').addEventListener('click', async () => {
+  if (!E.lista) return;
+  if (!(await confirmar('Marcar como finalizado?', 'O Studio vai ver que a recepção terminou de cadastrar.', 'Finalizar'))) return;
+  try {
+    await api.finalizar(E.lista, true);
+    E.finalizadaEm = new Date().toISOString();
+    renderizarItens();
+  } catch (e) { avisar(e.status === 0 ? 'Sem conexão: tente de novo.' : e.message, { tipo: 'erro' }); }
+});
+$('v-reabrir').addEventListener('click', async () => {
+  try { await api.finalizar(E.lista, false); E.finalizadaEm = null; renderizarItens(); } catch (e) { avisar(e.message, { tipo: 'erro' }); }
+});
+$('v-nova').addEventListener('click', async () => {
+  if (!(await confirmar('Começar uma lista nova?', 'Os nomes de agora continuam no PC (como finalizados). Este celular começa a lista do zero.', 'Lista nova'))) return;
+  try {
+    await api.listaNova(E.lista);
+    E.itens = [];
+    E.finalizadaEm = null;
+    renderizarItens();
+    irPara('cadastro');
+  } catch (e) { avisar(e.status === 0 ? 'Sem conexão: tente de novo.' : e.message, { tipo: 'erro' }); }
+});
+
+// ----------------------------- chat -----------------------------
+
+const lidoAte = () => Number(ler('rec-chat-lido', '0')) || 0;
+
+async function carregarChat() {
+  try {
+    const r = await api.lerChat(E.chatUltimo);
+    if (r.mensagens?.length) {
+      E.chat = [...E.chat, ...r.mensagens].slice(-300);
+      E.chatUltimo = Math.max(E.chatUltimo, ...r.mensagens.map((m) => m.id));
+      renderizarChat();
+    }
+  } catch { /* tenta de novo depois */ }
+}
+
+function renderizarChat() {
+  const caixa = $('ch-lista');
+  const ordenadas = [...E.chat].sort((a, b) => Date.parse(a.criado_em) - Date.parse(b.criado_em));
+  caixa.replaceChildren(...(ordenadas.length ? ordenadas.map((m) => {
+    const minha = m.aparelho === aparelho;
+    const hora = new Date(m.criado_em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    return el('div', { class: `msg${minha ? ' msg--minha' : ''}${m.origem === 'studio' ? ' msg--studio' : ''}` },
+      el('small', { texto: `${minha ? 'Você' : m.autor}${m.origem === 'studio' ? ' · Studio' : ''} · ${hora}` }),
+      el('p', { texto: m.texto }));
+  }) : [el('p', { class: 'vazio', texto: 'Nenhuma mensagem ainda.' })]));
+  if (E.aba === 'chat') {
+    gravar('rec-chat-lido', String(E.chatUltimo));
+    window.scrollTo(0, document.body.scrollHeight);
+  }
+  const novas = E.chat.filter((m) => m.id > lidoAte() && m.aparelho !== aparelho).length;
+  $('n-chat').hidden = !novas;
+  $('n-chat').textContent = String(novas);
+}
+
+$('ch-form').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const texto = $('ch-texto').value.trim();
+  if (!texto) return;
+  try {
+    await api.enviarChat(aparelho, nomeAparelho(), texto);
+    $('ch-texto').value = '';
+    await carregarChat();
+  } catch (e) { avisar(e.status === 0 ? 'Sem conexão: a mensagem não foi.' : e.message, { tipo: 'erro' }); }
+});
+
+// ----------------------------- abas, menu, ciclo -----------------------------
+
+function irPara(aba) {
+  E.aba = aba;
+  for (const a of ['cadastro', 'visitantes', 'chat']) $(`aba-${a}`).hidden = a !== aba;
+  document.querySelectorAll('.aba').forEach((b) => (b.dataset.aba === aba ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
+  if (aba === 'chat') { renderizarChat(); setTimeout(() => $('ch-texto').focus(), 50); } else window.scrollTo(0, 0);
+}
+document.querySelectorAll('.aba').forEach((b) => b.addEventListener('click', () => irPara(b.dataset.aba)));
+
+$('a-menu').addEventListener('click', () => {
+  $('f-aparelho').textContent = nomeAparelho();
+  const pc = E.info?.pc;
+  $('f-menu-info').textContent = api.LOCAL
+    ? `Ligado ao computador ${pc?.nome || ''} pela rede da igreja.`
+    : (E.info?.pcOnline ? `Computador da projeção ligado${pc?.nome ? ` (${pc.nome})` : ''}.` : 'Computador da projeção desligado: os nomes esperam na nuvem.');
+  const rede = $('f-rede');
+  rede.hidden = api.LOCAL || !(pc?.ip && E.info?.pcOnline);
+  if (!rede.hidden) rede.href = `http://${pc.ip}:${pc.porta || 8080}/recepcao/`;
+  $('f-nuvem').hidden = !api.LOCAL;
+  $('f-menu').hidden = false;
+});
+$('f-fechar').addEventListener('click', () => { $('f-menu').hidden = true; });
+$('f-menu').addEventListener('click', (e) => { if (e.target === $('f-menu')) $('f-menu').hidden = true; });
+$('f-renomear').addEventListener('click', () => {
+  const novo = prompt('Nome deste celular (aparece no Studio):', nomeAparelho());
+  if (novo === null) return;
+  gravar('rec-aparelho-nome', novo.replace(/\s+/g, ' ').trim().slice(0, 40));
+  $('f-aparelho').textContent = nomeAparelho();
+  enviarPresenca();
+});
+$('f-sair').addEventListener('click', async () => {
+  $('f-menu').hidden = true;
+  if (!(await confirmar('Sair deste celular?', 'Para entrar de novo vai precisar da senha da recepção.', 'Sair'))) return;
+  await api.sair();
+  location.reload();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { $('f-menu').hidden = true; if (!$('f-confirmar').hidden) $('f-conf-nao').click(); }
+});
+
+async function enviarPresenca() {
+  if (!api.temToken()) return;
+  try {
+    const r = await api.presenca(aparelho, nomeAparelho(), E.lista);
+    if (E.info && typeof r?.pcOnline === 'boolean') E.info.pcOnline = r.pcOnline;
+    marcarConexao(true);
+  } catch (e) { if (e.status === 0 || e.status >= 500) marcarConexao(false); }
+}
+
+let ciclos = [];
+async function abrirApp() {
+  mostrarTela('app');
+  if (!E.lista) {
+    const auto = listaGuardada() || (() => { const c = cultoAutomatico(E.info?.cultos); return c ? { tipo: 'culto', culto: c.nome, data: hojeISO() } : null; })();
+    if (auto) definirLista(auto); else abrirEscolha();
+  }
+  renderizarItens();
+  irPara(E.aba);
+  sincronizarFila();
+  carregarChat();
+  enviarPresenca();
+  ciclos.forEach(clearInterval);
+  ciclos = [
+    setInterval(() => { if (!document.hidden) carregarLista(); }, 5000),
+    setInterval(() => { if (!document.hidden) carregarChat(); }, 6000),
+    setInterval(() => { if (!document.hidden) enviarPresenca(); }, 10000),
+    setInterval(() => { if (api.fila().length) sincronizarFila(); }, 10000),
+  ];
+}
+
+window.addEventListener('online', sincronizarFila);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('v-app').hidden) { carregarLista(); carregarChat(); } });
+
+// ----------------------------- início -----------------------------
+
+(async function iniciar() {
+  await carregarInfo();
+  document.title = `${E.info?.titulo || 'Recepção'} · Recepção de visitantes`;
+  if (api.temToken() && (E.info?.sessao || E.conexao === 'sem')) return abrirApp();
+  if (api.LOCAL) {
+    if (E.info && !E.info.senhaDefinida) { await api.entrar('', E.info, aparelho).catch(() => {}); return abrirApp(); }
+    mostrarTela('senha');
+    $('s-voltar').hidden = true;
+    $('s-modo').textContent = 'Conectado pela rede da igreja';
+    return;
+  }
+  mostrarTela('entrada');
+  renderizarEntrada();
+  setInterval(async () => { if (!$('v-entrada').hidden) { await carregarInfo(); renderizarEntrada(); } }, 10000);
+})();

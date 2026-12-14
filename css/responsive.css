@@ -1,0 +1,49 @@
+/* =====================================================================
+   Ministério de Boas-Vindas · responsive.css
+   Ajustes para celulares, tablets e telas grandes.
+   ===================================================================== */
+
+/* Celulares */
+@media (max-width: 520px) {
+  .logo { height: 32px; }
+  .topo__titulo { font-size: 1.35rem; padding-bottom: 8px; }
+  .status__texto { display: none; }          /* só o ponto colorido */
+  .status { padding: 7px; }
+  .aba { padding: 11px 8px; font-size: .95rem; gap: 6px; }
+  .aba--ajustes { padding-inline: 13px; }
+  .aba--ajustes .aba__texto { display: none; }  /* só a engrenagem */
+  .linha--meio { grid-template-columns: 1fr; }
+  .conteudo { padding: 14px 10px 32px; }
+  .cartao { padding: 16px; border-radius: 16px; }
+  .linha { grid-template-columns: 118px 1fr; gap: 10px; }
+  .linha .campo__rotulo { white-space: nowrap; font-size: .84rem; }
+  .lista-atual { padding: 12px; }
+  .lista-atual__linha { grid-template-columns: 1fr; gap: 10px; }
+  .culto-linha { grid-template-columns: 1fr 1fr 44px; }
+  .culto-linha__nome { grid-column: 1 / -1; }
+  .nomes { font-size: 1.3rem; padding: 14px 16px; }
+  .botao--copiar { font-size: 1.1rem; padding: 20px 14px; }
+}
+
+/* Celulares muito estreitos */
+@media (max-width: 340px) {
+  .linha { grid-template-columns: 1fr; }
+}
+
+/* Tablets */
+@media (min-width: 521px) and (max-width: 900px) {
+  .linha { grid-template-columns: 140px 1fr; }
+}
+
+/* Telas grandes: cadastro e lista lado a lado */
+@media (min-width: 1100px) {
+  .conteudo, .topo__barra, .abas { max-width: 1100px; }
+  #recepcao-area { grid-template-columns: 420px 1fr; align-items: start; }
+  #recepcao-area > .cartao:first-child { position: sticky; top: 180px; }
+  .nomes { font-size: 1.75rem; }
+}
+
+/* Quem prefere menos animação */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

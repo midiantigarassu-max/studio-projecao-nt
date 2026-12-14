@@ -1,0 +1,404 @@
+// =====================================================================
+//  API da nuvem — Cloudflare Pages Functions + D1
+//  Site: https://cadastrar-recepcao.pages.dev  (os arquivos do app estão em /recepcao)
+//
+//  Celulares  → /api/estado, /api/login, /api/visitantes, /api/chat …  (sessão com senha da recepção)
+//  PC (Studio) → /api/pc/sincronizar  (chave secreta CHAVE_PC, só no Cloudflare e no PC)
+//
+//  Ligações no Cloudflare (Pages › Settings):
+//    D1 binding:  DB  → banco "recepcao-nt"
+//    Secret:      CHAVE_PC → a chave gerada no Painel do PC ("Celulares pela internet")
+//
+//  A nuvem é uma caixa de passagem: guarda o que os celulares mandam até o PC buscar e confirmar,
+//  e uma cópia das listas de hoje/ontem que o PC manda (para os celulares verem quem já chegou lá).
+//  Tudo some sozinho em 7 dias.
+// =====================================================================
+
+const DIA = 86400000;
+const GUARDAR_MS = 7 * DIA;
+const SESSAO_MS = 60 * DIA;
+const PC_ONLINE_MS = 20000;
+const TENTATIVAS_MAX = 8;          // senhas erradas por IP a cada 15 min
+const JANELA_MS = 15 * 60000;
+
+const TABELAS = [
+  `create table if not exists config (chave text primary key, valor text not null)`,
+  `create table if not exists sessoes (hash text primary key, aparelho text, versao text not null, criado integer not null, expira integer not null)`,
+  `create table if not exists pendentes (id text primary key, lista text not null, tipo text not null, culto text not null, data text not null,
+     nome_completo text, idade integer, classificacao text, telefone text, anonimo integer not null default 0, aparelho text, criado integer not null)`,
+  `create index if not exists pendentes_lista on pendentes (lista)`,
+  `create table if not exists comandos (id integer primary key autoincrement, tipo text not null, lista text, dados text not null, criado integer not null)`,
+  `create table if not exists chat (id integer primary key autoincrement, origem text not null, aparelho text not null, autor text not null,
+     texto text not null, criado integer not null, local_id integer unique, da_nuvem integer not null default 0, entregue_pc integer not null default 0)`,
+  `create table if not exists presenca (aparelho text primary key, nome text, lista text, visto integer not null, desde integer not null)`,
+  `create table if not exists tentativas (ip text not null, janela integer not null, n integer not null, primary key (ip, janela))`,
+];
+let tabelasProntas = false;
+
+// ----------------------------- utilidades -----------------------------
+
+class Erro extends Error {
+  constructor(status, mensagem) { super(mensagem); this.status = status; }
+}
+
+const json = (dados, status = 200) => new Response(JSON.stringify(dados), {
+  status,
+  headers: {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+  },
+});
+
+async function lerJson(request, limite = 64 * 1024) {
+  const texto = await request.text();
+  if (texto.length > limite) throw new Erro(413, 'Dados grandes demais.');
+  try { return texto ? JSON.parse(texto) : {}; } catch { throw new Erro(400, 'Dados inválidos.'); }
+}
+
+async function sha256hex(texto) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(texto));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** Compara sem vazar tempo: compara os SHA-256 dos dois textos, byte a byte. */
+async function iguais(a, b) {
+  const [x, y] = await Promise.all([sha256hex(String(a)), sha256hex(String(b))]);
+  let dif = 0;
+  for (let i = 0; i < x.length; i += 1) dif |= x.charCodeAt(i) ^ y.charCodeAt(i);
+  return dif === 0;
+}
+
+function tokenAleatorio() {
+  const b = crypto.getRandomValues(new Uint8Array(32));
+  return btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+const limpar = (t, max) => String(t ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+
+function lerLista(l) {
+  const tipo = l?.tipo || 'culto';
+  const culto = limpar(l?.culto, 60);
+  const data = String(l?.data || '');
+  if (!['culto', 'evento'].includes(tipo)) throw new Erro(400, 'Tipo de lista inválido.');
+  if (!culto) throw new Erro(400, tipo === 'evento' ? 'Escreva o nome do evento.' : 'Escolha o culto.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) throw new Erro(400, 'Data inválida.');
+  return { tipo, culto, data, chave: `${tipo}|${culto}|${data}` };
+}
+
+const aparelhoValido = (a) => (/^[A-Za-z0-9_-]{6,40}$/.test(String(a || '')) ? String(a) : 'desconhecido');
+
+async function lerConfig(db, chave, padrao) {
+  const l = await db.prepare('select valor from config where chave = ?').bind(chave).first();
+  if (!l) return padrao;
+  try { return JSON.parse(l.valor); } catch { return padrao; }
+}
+
+const gravarConfig = (db, chave, valor) => db.prepare(
+  'insert into config (chave, valor) values (?, ?) on conflict(chave) do update set valor = excluded.valor',
+).bind(chave, JSON.stringify(valor));
+
+async function garantirTabelas(db) {
+  if (tabelasProntas) return;
+  await db.batch(TABELAS.map((t) => db.prepare(t)));
+  tabelasProntas = true;
+}
+
+const versaoSenha = (pc) => (pc?.senha?.verif ? pc.senha.verif.slice(0, 16) : '');
+
+async function sessao(request, db, pc) {
+  const m = /^Bearer ([A-Za-z0-9_-]{20,100})$/.exec(request.headers.get('Authorization') || '');
+  if (!m) return null;
+  const hash = await sha256hex(m[1]);
+  const s = await db.prepare('select * from sessoes where hash = ? and expira > ?').bind(hash, Date.now()).first();
+  if (!s || !versaoSenha(pc) || s.versao !== versaoSenha(pc)) return null; // senha trocada no PC: todos saem
+  return { ...s, hash };
+}
+
+async function exigirSessao(request, db, pc) {
+  const s = await sessao(request, db, pc);
+  if (!s) throw new Erro(401, 'Sessão expirada. Entre novamente.');
+  return s;
+}
+
+function idsValidos(lista, re) {
+  return (Array.isArray(lista) ? lista : []).map(String).filter((x) => re.test(x)).slice(0, 300);
+}
+
+const marcas = (n) => Array(n).fill('?').join(',');
+const isoDe = (ms) => new Date(ms).toISOString();
+
+// ----------------------------- rotas dos celulares -----------------------------
+
+async function estado({ request, db, pc }) {
+  const s = await sessao(request, db, pc);
+  const online = Boolean(pc?.visto && Date.now() - pc.visto < PC_ONLINE_MS);
+  return json({
+    titulo: pc?.config?.titulo || 'Boas-Vindas',
+    cultos: pc?.config?.cultos || [],
+    idadeCrianca: pc?.config?.idadeCrianca || 18,
+    pcOnline: online,
+    pcVistoHa: pc?.visto ? Math.round((Date.now() - pc.visto) / 1000) : null,
+    pcConfigurado: Boolean(pc?.visto),
+    senhaDefinida: Boolean(pc?.senha?.verif),
+    sal: pc?.senha?.sal || null,
+    iteracoes: pc?.senha?.iteracoes || 200000,
+    sessao: Boolean(s),
+    // IP/nome do PC só para quem já entrou com a senha
+    pc: s && pc?.pc ? { nome: pc.pc.nome, ip: pc.pc.ip, porta: pc.pc.porta } : null,
+  });
+}
+
+async function login({ request, db, pc }) {
+  const ip = request.headers.get('CF-Connecting-IP') || 'desconhecido';
+  const janela = Math.floor(Date.now() / JANELA_MS);
+  const t = await db.prepare(
+    'insert into tentativas (ip, janela, n) values (?, ?, 1) on conflict(ip, janela) do update set n = n + 1 returning n',
+  ).bind(ip, janela).first();
+  if (t && t.n > TENTATIVAS_MAX) throw new Erro(429, 'Muitas tentativas. Espere 15 minutos.');
+  if (!pc?.senha?.verif) throw new Erro(409, 'A senha da recepção ainda não chegou na nuvem: abra o programa no PC da projeção.');
+  const dados = await lerJson(request, 4096);
+  const h = String(dados.h || '');
+  if (!/^[0-9a-f]{64}$/.test(h) || !(await iguais(await sha256hex(h), pc.senha.verif))) {
+    await new Promise((r) => setTimeout(r, 600));
+    throw new Erro(401, 'Senha incorreta.');
+  }
+  const token = tokenAleatorio();
+  await db.prepare('insert into sessoes (hash, aparelho, versao, criado, expira) values (?, ?, ?, ?, ?)')
+    .bind(await sha256hex(token), aparelhoValido(dados.aparelho), versaoSenha(pc), Date.now(), Date.now() + SESSAO_MS).run();
+  return json({ token });
+}
+
+async function sair({ request, db, pc }) {
+  const s = await sessao(request, db, pc);
+  if (s) await db.prepare('delete from sessoes where hash = ?').bind(s.hash).run();
+  return json({ ok: true });
+}
+
+async function presenca({ request, db, pc }) {
+  await exigirSessao(request, db, pc);
+  const d = await lerJson(request, 4096);
+  const aparelho = aparelhoValido(d.aparelho);
+  let lista = null;
+  try { lista = d.lista ? lerLista(d.lista) : null; } catch { lista = null; }
+  await db.prepare(`insert into presenca (aparelho, nome, lista, visto, desde) values (?, ?, ?, ?, ?)
+    on conflict(aparelho) do update set nome = excluded.nome, lista = excluded.lista, visto = excluded.visto`)
+    .bind(aparelho, limpar(d.nome, 40) || 'Celular', lista ? JSON.stringify(lista) : null, Date.now(), Date.now()).run();
+  return json({ ok: true, pcOnline: Boolean(pc?.visto && Date.now() - pc.visto < PC_ONLINE_MS) });
+}
+
+/** Lista do celular: o que já está no PC (cópia) + o que está na nuvem esperando o PC. */
+async function listarVisitantes({ request, db, pc, url }) {
+  await exigirSessao(request, db, pc);
+  const lista = lerLista(Object.fromEntries(url.searchParams));
+  const listas = await lerConfig(db, 'listas', {});
+  const copia = listas[lista.chave] || { corte: 0, itens: [] };
+  const cmds = (await db.prepare('select id, tipo, dados, criado from comandos where lista = ? order by id').bind(lista.chave).all()).results;
+  let corte = copia.corte || 0;
+  let finalizadaEm = pc?.finalizadas?.[lista.chave] || null;
+  const apagando = new Set();
+  for (const c of cmds) {
+    const d = JSON.parse(c.dados);
+    if (c.tipo === 'nova') { corte = Math.max(corte, c.criado); finalizadaEm = null; }
+    if (c.tipo === 'apagar') apagando.add(d.id);
+    if (c.tipo === 'finalizar') finalizadaEm = d.finalizada === false ? null : isoDe(c.criado);
+  }
+  const noPc = copia.itens.filter((v) => v.criado > corte && !apagando.has(v.id)).map((v) => ({ ...v, onde: 'pc' }));
+  const ids = new Set(noPc.map((v) => v.id));
+  const naNuvem = (await db.prepare('select * from pendentes where lista = ? and criado > ? order by criado').bind(lista.chave, corte).all())
+    .results.filter((v) => !ids.has(v.id)).map((v) => ({
+      id: v.id, nome_completo: v.nome_completo, idade: v.idade, classificacao: v.classificacao,
+      telefone: v.telefone, anonimo: v.anonimo, criado: v.criado, onde: 'nuvem',
+    }));
+  const itens = [...noPc, ...naNuvem].sort((a, b) => b.criado - a.criado);
+  return json({ itens, finalizadaEm, pcOnline: Boolean(pc?.visto && Date.now() - pc.visto < PC_ONLINE_MS) });
+}
+
+async function cadastrar({ request, db, pc }) {
+  const s = await exigirSessao(request, db, pc);
+  const d = await lerJson(request, 8192);
+  const lista = lerLista(d);
+  const id = String(d.id || '');
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) throw new Erro(400, 'Cadastro inválido.');
+  const anonimo = d.anonimo ? 1 : 0;
+  const nome = anonimo ? null : limpar(d.nome_completo, 120);
+  if (!anonimo && (!nome || nome.length < 2)) throw new Erro(400, 'Informe o nome completo ou marque Visitante anônimo.');
+  let idade = d.idade === '' || d.idade == null ? null : Number.parseInt(d.idade, 10);
+  if (idade !== null && !(idade >= 0 && idade <= 130)) throw new Erro(400, 'Idade inválida.');
+  let classificacao = d.classificacao || null;
+  if (![null, 'adulto', 'crianca'].includes(classificacao)) throw new Erro(400, 'Classificação inválida.');
+  if (!classificacao && idade !== null) classificacao = idade < (pc?.config?.idadeCrianca || 18) ? 'crianca' : 'adulto';
+  const telefone = limpar(d.telefone, 20) || null;
+  const total = await db.prepare('select count(*) as n from pendentes').first();
+  if (total.n > 5000) throw new Erro(503, 'A nuvem está cheia de cadastros esperando o PC. Ligue o programa no PC da projeção.');
+  const criado = Date.now();
+  await db.prepare(`insert or ignore into pendentes (id, lista, tipo, culto, data, nome_completo, idade, classificacao, telefone, anonimo, aparelho, criado)
+    values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .bind(id, lista.chave, lista.tipo, lista.culto, lista.data, nome, idade, classificacao, telefone, anonimo, s.aparelho, criado).run();
+  return json({ id, nome_completo: nome, idade, classificacao, telefone, anonimo, criado, onde: 'nuvem' }, 201);
+}
+
+async function apagar({ request, db, pc, id }) {
+  await exigirSessao(request, db, pc);
+  const p = await db.prepare('select lista from pendentes where id = ?').bind(id).first();
+  if (p) {
+    await db.prepare('delete from pendentes where id = ?').bind(id).run(); // ainda não tinha ido para o PC
+  } else {
+    const listas = await lerConfig(db, 'listas', {});
+    const chave = Object.keys(listas).find((k) => listas[k].itens.some((v) => v.id === id)) || null;
+    await db.prepare('insert into comandos (tipo, lista, dados, criado) values (?, ?, ?, ?)')
+      .bind('apagar', chave, JSON.stringify({ id }), Date.now()).run();
+  }
+  return json({ ok: true });
+}
+
+async function comandoLista({ request, db, pc }, tipo) {
+  await exigirSessao(request, db, pc);
+  const d = await lerJson(request, 4096);
+  const lista = lerLista(d.lista || d);
+  const dados = { lista: { tipo: lista.tipo, culto: lista.culto, data: lista.data } };
+  if (tipo === 'finalizar') dados.finalizada = d.finalizada !== false;
+  await db.prepare('insert into comandos (tipo, lista, dados, criado) values (?, ?, ?, ?)')
+    .bind(tipo, lista.chave, JSON.stringify(dados), Date.now()).run();
+  return json({ ok: true });
+}
+
+async function lerChat({ request, db, pc, url }) {
+  await exigirSessao(request, db, pc);
+  const depois = Number.parseInt(url.searchParams.get('depois') || '0', 10) || 0;
+  const linhas = (await db.prepare('select * from chat where id > ? and criado > ? order by id limit 500')
+    .bind(depois, Date.now() - GUARDAR_MS).all()).results;
+  return json({
+    dias: 7,
+    mensagens: linhas.map((m) => ({ id: m.id, origem: m.origem, aparelho: m.aparelho, autor: m.autor, texto: m.texto, criado_em: isoDe(m.criado) })),
+  });
+}
+
+async function enviarChat({ request, db, pc }) {
+  const s = await exigirSessao(request, db, pc);
+  const d = await lerJson(request, 8192);
+  const texto = String(d.texto || '').replace(/\r\n/g, '\n').trim();
+  if (!texto) throw new Erro(400, 'Escreva a mensagem.');
+  if (texto.length > 1000) throw new Erro(400, 'Mensagem grande demais (máximo 1000 letras).');
+  const m = { origem: 'recepcao', aparelho: aparelhoValido(d.aparelho || s.aparelho), autor: limpar(d.autor, 40) || 'Recepção', texto, criado: Date.now() };
+  const r = await db.prepare('insert into chat (origem, aparelho, autor, texto, criado, da_nuvem) values (?, ?, ?, ?, ?, 1) returning id')
+    .bind(m.origem, m.aparelho, m.autor, m.texto, m.criado).first();
+  return json({ id: r.id, ...m, criado_em: isoDe(m.criado) }, 201);
+}
+
+// ----------------------------- rota do PC -----------------------------
+
+async function sincronizarPc({ request, db, env, pc }) {
+  if (!env.CHAVE_PC || env.CHAVE_PC.length < 32) throw new Erro(503, 'Falta o secret CHAVE_PC no Cloudflare (Pages › Settings › Variables).');
+  const m = /^Bearer (.+)$/.exec(request.headers.get('Authorization') || '');
+  if (!m || !(await iguais(m[1], env.CHAVE_PC))) {
+    await new Promise((r) => setTimeout(r, 400));
+    throw new Erro(401, 'Chave do PC incorreta. Gere/cole a mesma chave no Painel do PC e no Cloudflare.');
+  }
+  const d = await lerJson(request, 3 * 1024 * 1024);
+  const agora = Date.now();
+  const lote = [];
+
+  // 1) O que o PC confirmou ter gravado na vez anterior sai da nuvem
+  const confVis = idsValidos(d.confirmar?.visitantes, /^[0-9a-f-]{36}$/);
+  const confCmd = idsValidos(d.confirmar?.comandos, /^\d+$/).map(Number);
+  const confChat = idsValidos(d.confirmar?.chat, /^\d+$/).map(Number);
+  if (confVis.length) lote.push(db.prepare(`delete from pendentes where id in (${marcas(confVis.length)})`).bind(...confVis));
+  if (confCmd.length) lote.push(db.prepare(`delete from comandos where id in (${marcas(confCmd.length)})`).bind(...confCmd));
+  if (confChat.length) lote.push(db.prepare(`update chat set entregue_pc = 1 where id in (${marcas(confChat.length)})`).bind(...confChat));
+
+  // 2) Situação do PC (e a senha da recepção como verificador)
+  const novoPc = {
+    visto: agora,
+    pc: { nome: limpar(d.pc?.nome, 40), ip: limpar(d.pc?.ip, 45), porta: Number(d.pc?.porta) || 8080, versaoApp: limpar(d.pc?.versaoApp, 20) },
+    config: {
+      titulo: limpar(d.config?.titulo, 60) || 'Boas-Vindas',
+      cultos: (Array.isArray(d.config?.cultos) ? d.config.cultos : []).slice(0, 30)
+        .map((c) => ({ nome: limpar(c.nome, 60), dia: Number(c.dia), hora: limpar(c.hora, 5) })),
+      idadeCrianca: Number(d.config?.idadeCrianca) || 18,
+    },
+    senha: d.senha && /^[0-9a-f]{64}$/.test(d.senha.verif || '') && /^[0-9a-f]{8,64}$/.test(d.senha.sal || '')
+      ? { sal: d.senha.sal, verif: d.senha.verif, iteracoes: Number(d.senha.iteracoes) || 200000 } : null,
+    finalizadas: d.finalizadas && typeof d.finalizadas === 'object' ? d.finalizadas : {},
+  };
+  lote.push(gravarConfig(db, 'pc', novoPc));
+  if (d.listas && typeof d.listas === 'object') lote.push(gravarConfig(db, 'listas', d.listas));
+
+  // 3) Mensagens feitas no PC (Studio e celulares da rede local) vão para os celulares da nuvem
+  let chatAte = 0;
+  for (const c of (Array.isArray(d.chat) ? d.chat : []).slice(0, 200)) {
+    const localId = Number(c.localId) || 0;
+    if (!localId) continue;
+    chatAte = Math.max(chatAte, localId);
+    lote.push(db.prepare(`insert or ignore into chat (origem, aparelho, autor, texto, criado, local_id, entregue_pc)
+      values (?, ?, ?, ?, ?, ?, 1)`).bind(c.origem === 'studio' ? 'studio' : 'recepcao', aparelhoValido(c.aparelho),
+      limpar(c.autor, 40) || 'Studio', String(c.texto || '').slice(0, 1000), Number(c.criado) || agora, localId));
+  }
+
+  // 4) Limpeza (tudo some em 7 dias)
+  lote.push(db.prepare('delete from pendentes where criado < ?').bind(agora - GUARDAR_MS));
+  lote.push(db.prepare('delete from comandos where criado < ?').bind(agora - GUARDAR_MS));
+  lote.push(db.prepare('delete from chat where criado < ?').bind(agora - GUARDAR_MS));
+  lote.push(db.prepare('delete from sessoes where expira < ?').bind(agora));
+  lote.push(db.prepare('delete from presenca where visto < ?').bind(agora - 3600000));
+  lote.push(db.prepare('delete from tentativas where janela < ?').bind(Math.floor(agora / JANELA_MS) - 4));
+  await db.batch(lote);
+
+  // 5) O que o PC precisa gravar
+  const [vis, cmds, chat, pres] = await db.batch([
+    db.prepare('select * from pendentes order by criado limit 200'),
+    db.prepare('select * from comandos order by id limit 200'),
+    db.prepare('select * from chat where da_nuvem = 1 and entregue_pc = 0 order by id limit 200'),
+    db.prepare('select * from presenca where visto > ?').bind(agora - 30000),
+  ]);
+  return json({
+    ok: true,
+    agora,
+    chatRecebidoAte: chatAte,
+    visitantes: vis.results.map((v) => ({
+      id: v.id, tipo: v.tipo, culto: v.culto, data: v.data, nome_completo: v.nome_completo, idade: v.idade,
+      classificacao: v.classificacao, telefone: v.telefone, anonimo: v.anonimo, aparelho: v.aparelho, criado: v.criado,
+    })),
+    comandos: cmds.results.map((c) => ({ id: c.id, tipo: c.tipo, dados: JSON.parse(c.dados), criado: c.criado })),
+    chat: chat.results.map((m) => ({ id: m.id, aparelho: m.aparelho, autor: m.autor, texto: m.texto, criado: m.criado })),
+    presenca: pres.results.map((p) => ({ aparelho: p.aparelho, nome: p.nome, lista: p.lista ? JSON.parse(p.lista) : null, vistoHa: Math.round((agora - p.visto) / 1000) })),
+  });
+}
+
+// ----------------------------- roteador -----------------------------
+
+export async function onRequest(context) {
+  const { request, env } = context;
+  const url = new URL(request.url);
+  const caminho = url.pathname.replace(/\/+$/, '');
+  const metodo = request.method;
+  try {
+    if (!env.DB) throw new Erro(503, 'Falta ligar o banco D1 (binding "DB") no Cloudflare Pages.');
+    // Só as páginas deste site usam a API pelo navegador (o PC não manda Origin)
+    const origem = request.headers.get('Origin');
+    if (origem && origem !== url.origin) throw new Erro(403, 'Origem não permitida.');
+    const db = env.DB;
+    await garantirTabelas(db);
+    const pc = await lerConfig(db, 'pc', null);
+    const c = { request, env, db, pc, url };
+
+    if (caminho === '/api/pc/sincronizar' && metodo === 'POST') return await sincronizarPc(c);
+    if (caminho === '/api/estado' && metodo === 'GET') return await estado(c);
+    if (caminho === '/api/login' && metodo === 'POST') return await login(c);
+    if (caminho === '/api/sair' && metodo === 'POST') return await sair(c);
+    if (caminho === '/api/presenca' && metodo === 'POST') return await presenca(c);
+    if (caminho === '/api/visitantes' && metodo === 'GET') return await listarVisitantes(c);
+    if (caminho === '/api/visitantes' && metodo === 'POST') return await cadastrar(c);
+    const mId = /^\/api\/visitantes\/([0-9a-f-]{36})$/.exec(caminho);
+    if (mId && metodo === 'DELETE') return await apagar({ ...c, id: mId[1] });
+    if (caminho === '/api/finalizar' && metodo === 'POST') return await comandoLista(c, 'finalizar');
+    if (caminho === '/api/nova' && metodo === 'POST') return await comandoLista(c, 'nova');
+    if (caminho === '/api/chat' && metodo === 'GET') return await lerChat(c);
+    if (caminho === '/api/chat' && metodo === 'POST') return await enviarChat(c);
+    throw new Erro(404, 'Não encontrado.');
+  } catch (e) {
+    if (e instanceof Erro) return json({ erro: e.message }, e.status);
+    console.error(e);
+    return json({ erro: 'Erro na nuvem. Tente de novo.' }, 500);
+  }
+}

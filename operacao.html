@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="pt-BR" translate="no">
+<head>
+  <meta charset="UTF-8">
+  <meta name="google" content="notranslate">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#05070f">
+  <title>Studio de Projeção NT · Operação</title>
+  <link rel="icon" href="assets/icons/projecao-64.png" type="image/png">
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/palco.css">
+  <link rel="stylesheet" href="css/operacao.css">
+  <link rel="stylesheet" href="css/chat.css">
+  <link rel="stylesheet" href="css/atualizacao.css">
+</head>
+<body class="op op3">
+  <!-- ============================ TOPO ============================ -->
+  <header class="op-topo">
+    <div class="op-marca">
+      <img class="logo op-igreja op-igreja--marca" src="assets/images/logo.png" alt="Igreja Novo Tempo Igarassu">
+      <div class="op-marca__texto">
+        <h1>Studio de Projeção NT</h1>
+        <span>Multimídia · <span id="titulo-sistema">Boas-Vindas</span></span>
+      </div>
+    </div>
+
+    <div class="op-topo__meio">
+      <div class="op-estado" id="estado-projecao" data-estado="limpo" role="status" aria-live="polite">
+        <i class="op-estado__ponto"></i><span class="op-estado__texto">LIMPO</span>
+        <small class="op-estado__det" id="estado-det">nada na projeção</small>
+      </div>
+      <button type="button" class="op-chip" id="chip-tela" title="Tela de projeção: monitor e camada">
+        <i data-ico="monitor"></i><span id="chip-tela-texto">Tela de projeção</span>
+      </button>
+      <div class="op-rec" id="recepcao-situacao" data-estado="desconectada" hidden>
+        <span class="op-rec__info" role="status" aria-live="polite"><i class="op-rec__ponto"></i><b id="recepcao-texto">Recepção</b><small id="recepcao-det"></small></span>
+      </div>
+    </div>
+
+    <div class="op-topo__acoes">
+      <span class="op-salvo" id="indicador-salvo" data-estado="ok" title="Tudo fica salvo neste computador automaticamente">
+        <i data-ico="check"></i><span>Salvo</span>
+      </span>
+      <button type="button" class="op-icone" id="btn-desfazer" title="Desfazer (Ctrl+Z)" disabled><i data-ico="desfazer"></i></button>
+      <button type="button" class="status op-status-btn" id="status" data-estado="conectando" title="Conexão: este computador e os celulares ligados" aria-haspopup="dialog" aria-controls="pop-conexao">
+        <i class="status__ponto"></i><span class="status__texto">Conectando…</span>
+      </button>
+      <button type="button" class="op-icone" id="btn-zoom" title="Zoom: página, painéis e letras" aria-haspopup="dialog" aria-controls="pop-zoom"><i data-ico="zoom"></i></button>
+      <button type="button" class="botao op-config-btn op-simples-btn" id="btn-simples" aria-pressed="false" title="Visual simplificado: só a prévia, os nomes e os slides"><i data-ico="olho"></i><span>Visual simplificado</span></button>
+      <button type="button" class="botao op-config-btn" id="btn-config" title="Configurações: tela de projeção, link, atalhos, backup…"><i data-ico="engrenagem"></i><span>Configurações</span></button>
+      <img class="op-marca__logo op-multimidia" src="assets/images/logo-multimidia.png" alt="Multimídia">
+    </div>
+  </header>
+
+  <div class="op-pop2" id="pop-conexao" role="dialog" aria-label="Conexões" hidden></div>
+  <div class="op-pop2 op-zoom" id="pop-zoom" role="dialog" aria-label="Zoom" hidden>
+    <div class="op-pop2__cab"><b>Zoom e tamanho</b><button type="button" class="op-icone op-icone--p" id="zoom-fechar" title="Fechar"><i data-ico="x"></i></button></div>
+    <label class="op-zoom__linha"><span>Página inteira</span><input type="range" id="zoom-pagina" min="50" max="150" step="5"><output id="zoom-pagina-v"></output></label>
+    <label class="op-zoom__linha"><span>Painéis (telas, botões, abas)</span><input type="range" id="zoom-paineis" min="60" max="150" step="5"><output id="zoom-paineis-v"></output></label>
+    <label class="op-zoom__linha"><span>Letras</span><input type="range" id="zoom-letras" min="80" max="150" step="5"><output id="zoom-letras-v"></output></label>
+    <div class="op-zoom__acoes">
+      <button type="button" class="botao botao--p" id="zoom-menos" title="Diminuir tudo (Ctrl -)">A−</button>
+      <button type="button" class="botao botao--p" id="zoom-mais" title="Aumentar tudo (Ctrl +)">A+</button>
+      <button type="button" class="botao botao--p" id="zoom-padrao"><i data-ico="desfazer"></i>Padrão</button>
+    </div>
+    <p class="op-dica">Fica salvo neste computador. Os painéis também mudam de tamanho puxando o canto.</p>
+  </div>
+
+  <div class="op-aviso" id="aviso-global" hidden>
+    <i data-ico="alerta"></i><span id="aviso-global-texto"></span>
+    <button type="button" class="link" id="aviso-global-acao" hidden></button>
+    <button type="button" class="op-icone op-icone--p" id="aviso-global-fechar" title="Fechar aviso"><i data-ico="x"></i></button>
+  </div>
+
+  <div class="op-desligado" id="desligado" hidden>
+    <div class="cartao">
+      <img src="assets/images/logo-multimidia.png" alt="" class="op-desligado__logo">
+      <h2 class="cartao__titulo">Sistema desligado</h2>
+      <p class="cartao__sub">Os dados continuam salvos neste computador. Para ligar de novo, dê dois cliques em <b>INICIAR_SISTEMA.bat</b>.</p>
+    </div>
+  </div>
+
+  <main class="op3-principal" id="principal">
+
+    <!-- ===== Painéis (arrastar para mover, canto para redimensionar) ===== -->
+    <section class="op3-paineis" id="paineis" aria-label="Edição">
+    <article class="cartao op3-painel op3-painel--telas" data-painel="telas" aria-label="Prévia e ao vivo">
+      <header class="op3-painel__cab" draggable="true" title="Arraste para mudar o lugar · puxe o canto para mudar o tamanho">
+        <i data-ico="alca"></i><h2><i data-ico="monitor"></i>Prévia e ao vivo</h2>
+      </header>
+      <div class="op3-painel__corpo op3-palcos">
+      <div class="cartao op-monitor op-monitor--previa" id="monitor-previa">
+        <div class="op-monitor__cab">
+          <h2><i data-ico="olho"></i>PRÉVIA</h2>
+          <span class="op-monitor__info" id="previa-info"></span>
+        </div>
+        <div class="op-tela" id="previa"></div>
+      </div>
+
+
+      <div class="cartao op-monitor op-monitor--vivo" id="monitor-vivo">
+        <div class="op-monitor__cab">
+          <h2><i class="op-vivo-ponto"></i>AO VIVO <small id="vivo-estado">limpo</small></h2>
+          <span class="op-monitor__info" id="vivo-info"></span>
+          <button type="button" class="botao botao--p botao--primario op-enviar" id="btn-enviar" data-acao="enviar" hidden><i data-ico="enviar"></i>Enviar alterações</button>
+        </div>
+        <div class="op-tela" id="vivo"></div>
+      </div>
+      </div>
+    </article>
+    <article class="cartao op3-painel op3-painel--controles" data-painel="controles" aria-label="Controles da projeção">
+      <header class="op3-painel__cab" draggable="true" title="Arraste para mudar o lugar · puxe o canto para mudar o tamanho">
+        <i data-ico="alca"></i><h2><i data-ico="play"></i>Controles</h2>
+      </header>
+      <div class="op3-painel__corpo op3-controles">
+      <button type="button" class="op3-btn op3-btn--projetar" id="ctrl-projetar" title="Projetar / sair da projeção">
+        <i data-ico="projetar"></i><span>PROJETAR</span><kbd data-atalho="projetar"></kbd>
+      </button>
+      <button type="button" class="op3-btn op3-btn--texto" id="ctrl-ocultar" data-acao="alternar" title="Esconde só o texto (o fundo continua)">
+        <i data-ico="ocultar"></i><span>OCULTAR TEXTO</span><kbd data-atalho="alternar"></kbd>
+      </button>
+      <div class="op3-grupo" role="group" aria-label="Slides">
+        <button type="button" class="op3-btn2" data-acao="anterior" title="Slide anterior"><i data-ico="anterior"></i><span>Slide anterior</span></button>
+        <button type="button" class="op3-btn2" data-acao="proximo" title="Próximo slide"><i data-ico="proximo"></i><span>Próximo slide</span></button>
+      </div>
+      <div class="op3-grupo" role="group" aria-label="Vídeo de fundo">
+        <button type="button" class="op3-btn2" data-acao="pausarVideo" id="ctrl-pausar" title="Pausar / continuar o vídeo de fundo"><i data-ico="pausa"></i><span>Pausar vídeo</span></button>
+        <button type="button" class="op3-btn2" id="ctrl-som" title="Ligar / desligar o som do vídeo"><i data-ico="mudo"></i><span>Sem som</span></button>
+        <input type="range" class="op3-volume" id="ctrl-volume" min="0" max="100" step="1" aria-label="Volume do vídeo" title="Volume">
+      </div>
+      <div class="op3-grupo" role="group" aria-label="Janela de projeção">
+        <button type="button" class="op3-btn2" data-acao="telaCheia" id="ctrl-tela-cheia" title="Alterna entre tela cheia e janela de teste"><i data-ico="janela"></i><span>Janela de teste</span></button>
+        <button type="button" class="op3-btn2" id="ctrl-marcacao" title="Mostra o contorno da janela de teste" hidden><i data-ico="contorno"></i><span>Marcação da janela</span></button>
+        <button type="button" class="op3-btn2" data-acao="abrirFecharTela" id="ctrl-abrir-tela" title="Abre ou fecha a janela de projeção"><i data-ico="monitor"></i><span>Abrir tela</span><kbd data-atalho="abrirFecharTela"></kbd></button>
+      </div>
+      </div>
+    </article>
+    <article class="cartao op3-painel op-slides" data-painel="slides" aria-label="Slides">
+      <header class="op3-painel__cab" draggable="true" title="Arraste para mudar o lugar · puxe o canto para mudar o tamanho">
+        <i data-ico="alca"></i><h2><i data-ico="lista"></i>Slides</h2> <span class="contador" id="contador-slides">0</span>
+      </header>
+      <div class="op3-painel__corpo">
+      <ol class="op-lista-slides" id="lista-slides" aria-label="Lista de slides"></ol>
+      <div class="op-barra op-barra--slides-baixo" title="Clique: editar · Clique no nome: renomear · Duplo clique: projetar">
+        <button type="button" class="botao botao--p botao--primario" id="slide-novo" title="Novo slide"><i data-ico="mais"></i>Novo</button>
+        <button type="button" class="op-icone" id="slide-renomear" title="Renomear o slide (ou clique no nome do slide selecionado)"><i data-ico="editar"></i></button>
+        <button type="button" class="op-icone" id="slide-duplicar" title="Duplicar slide"><i data-ico="duplicar"></i></button>
+        <button type="button" class="op-icone" id="slide-subir" title="Mover para cima"><i data-ico="cima"></i></button>
+        <button type="button" class="op-icone" id="slide-descer" title="Mover para baixo"><i data-ico="baixo"></i></button>
+        <button type="button" class="op-icone op-icone--perigo" id="slide-excluir" title="Excluir slide"><i data-ico="lixeira"></i></button>
+      </div>
+      </div>
+    </article>
+    <article class="cartao op3-painel" data-painel="nomes" aria-label="Nomes">
+      <header class="op3-painel__cab" draggable="true" title="Arraste para mudar o lugar · puxe o canto para mudar o tamanho">
+        <i data-ico="alca"></i><h2><i data-ico="nomes"></i>Nomes</h2>
+      </header>
+      <div class="op3-painel__corpo">
+        <div class="op-titulo-linha">
+          <input type="text" id="slide-titulo" class="op-titulo-campo" maxlength="160" autocomplete="off"
+            placeholder="Título (ex.: Sejam bem-vindos!) — vazio = sem título" aria-label="Título do slide">
+        </div>
+
+        <form class="op-adicionar op-adicionar--grande" id="form-adicionar" autocomplete="off">
+          <textarea id="novo-nome" rows="2" maxlength="4000" placeholder="Digite o nome do visitante e tecle Enter&#10;(cole vários, um por linha)" aria-label="Nome do visitante"></textarea>
+          <button type="submit" class="botao botao--primario"><i data-ico="mais"></i>Adicionar</button>
+        </form>
+
+        <div class="op-auto" id="auto-recepcao">
+          <label class="interruptor interruptor--p" title="Cada nome cadastrado pela recepção entra sozinho neste slide">
+            <input type="checkbox" id="auto-rec" role="switch">
+            <span class="interruptor__trilho" aria-hidden="true"><span class="interruptor__bola"></span></span>
+            <span class="interruptor__texto">Nomes da recepção entram sozinhos</span>
+          </label>
+          <small class="op-auto__info" id="auto-rec-info"></small>
+        </div>
+        <div class="op-abertura-aviso" id="aviso-abertura" hidden>
+          <i data-ico="info"></i>
+          <span><b>Este é um slide de abertura (pré-slide).</b> Edite como qualquer slide: texto, nomes, aparência e fundo (vídeo, loop…). Para uma abertura <b>em branco</b>, deixe o título vazio e sem nomes.</span>
+        </div>
+
+        <div class="op-vista">
+          <label for="vista-nomes"><i data-ico="paleta"></i>Editar</label>
+          <select id="vista-nomes" aria-label="O que editar neste painel"></select>
+          <button type="button" class="botao botao--p op-vista__voltar" id="vista-voltar" hidden><i data-ico="nomes"></i>Nomes</button>
+        </div>
+
+        <div class="op-vista-lista" id="vista-lista">
+
+
+
+        <div class="op-pre" id="pre-slide">
+          <div class="op-pre__cab">
+            <label class="interruptor interruptor--p" title="Mostra um slide de abertura por alguns segundos antes deste">
+              <input type="checkbox" id="pre-ativo" role="switch">
+              <span class="interruptor__trilho" aria-hidden="true"><span class="interruptor__bola"></span></span>
+              <span class="interruptor__texto">Pré-slide</span>
+            </label>
+            <span class="op-pre__resumo" id="pre-resumo">Uma abertura antes deste slide (opcional)</span>
+            <button type="button" class="botao botao--p" id="pre-testar" title="Mostra na prévia a transição da abertura para este slide"><i data-ico="play"></i>Ver na prévia</button>
+            <button type="button" class="botao botao--p op-pre__ajustar" id="pre-ajustar" aria-expanded="false" aria-controls="pre-corpo" title="Escolher a abertura, os segundos e editar"><i data-ico="baixo"></i>Ajustar</button>
+          </div>
+          <div class="op-pre__corpo" id="pre-corpo" hidden>
+            <label class="campo op-campo-p"><span class="campo__rotulo">Abertura</span>
+              <select id="pre-escolha" aria-label="Slide de abertura"></select></label>
+            <label class="campo op-campo-p op-pre__num"><span class="campo__rotulo">Segundos</span>
+              <input type="number" id="pre-duracao" min="1" max="120" step="1"></label>
+            <div class="op-pre__acoes">
+              <button type="button" class="botao botao--p botao--primario" id="pre-criar" title="Cria um slide de abertura novo (texto, em branco, vídeo…)"><i data-ico="mais"></i>Nova abertura</button>
+              <button type="button" class="botao botao--p" id="pre-editar" title="Abre a abertura para editar como um slide"><i data-ico="editar"></i>Editar abertura</button>
+              <button type="button" class="botao botao--p" id="pre-todos" title="Usa esta abertura em todos os slides"><i data-ico="duplicar"></i>Usar em todos</button>
+            </div>
+          </div>
+        </div>
+
+
+        <div class="op-ligacao" id="ligacao-recepcao" hidden>
+          <i data-ico="link"></i>
+          <span id="ligacao-texto"></span>
+          <button type="button" class="link" id="ligacao-desligar">Desligar da recepção</button>
+        </div>
+
+        <div class="op-rec-pronta" id="rec-pronta" data-estado="desconectada" hidden>
+          <i class="op-rec-pronta__ponto"></i><span id="rec-pronta-texto"></span>
+          <button type="button" class="botao botao--p" id="rec-pegar"><i data-ico="recepcao"></i>Pegar nomes</button>
+        </div>
+
+        <div class="op-barra op-barra--nomes">
+          <label class="op-marcar-todos" title="Selecionar todos">
+            <input type="checkbox" id="selecionar-todos"><span id="contagem-nomes">0 nomes</span>
+          </label>
+          <div class="op-barra__selecao" id="acoes-selecao" hidden>
+            <button type="button" class="botao botao--p" id="sel-mostrar-so" title="Projetar somente os selecionados (os outros ficam ocultos)"><i data-ico="olho"></i>Projetar só estes</button>
+            <button type="button" class="botao botao--p" id="sel-ocultar"><i data-ico="ocultar"></i>Ocultar da projeção</button>
+            <button type="button" class="botao botao--p" id="sel-mostrar"><i data-ico="olho"></i>Mostrar na projeção</button>
+            <button type="button" class="botao botao--p botao--perigo-leve" id="sel-excluir"><i data-ico="lixeira"></i>Excluir</button>
+          </div>
+          <div class="op-barra__fim">
+            <button type="button" class="op-ferr" id="btn-modo-texto" title="Editar como texto (um nome por linha)"><i data-ico="texto"></i><span>Texto</span></button>
+            <button type="button" class="op-ferr" id="btn-ordenar" title="Ordem alfabética"><i data-ico="az"></i><span>A-Z</span></button>
+            <button type="button" class="op-ferr" id="btn-importar-recepcao" title="Trazer nomes da recepção (celulares)"><i data-ico="recepcao"></i><span>Recepção</span></button>
+            <button type="button" class="op-ferr" id="btn-listas" title="Listas salvas"><i data-ico="lista"></i><span>Listas</span></button>
+            <button type="button" class="op-ferr op-ferr--perigo" id="btn-limpar-lista" title="Apagar todos os nomes deste slide"><i data-ico="limpar"></i><span>Apagar todos</span></button>
+          </div>
+        </div>
+
+        <button type="button" class="op-nomes-barra" id="nomes-recolher" aria-expanded="true" aria-controls="lista-nomes">
+          <i data-ico="baixo"></i><span id="nomes-recolher-texto">Lista de nomes</span>
+        </button>
+
+        <div class="op-texto" id="area-texto" hidden>
+          <p class="op-dica">Um nome por linha.</p>
+          <textarea id="texto-nomes" spellcheck="false" aria-label="Nomes, um por linha"></textarea>
+          <div class="op-texto__acoes">
+            <button type="button" class="botao botao--primario" id="texto-concluir"><i data-ico="check"></i>Concluir</button>
+          </div>
+        </div>
+
+        <ul class="op-nomes" id="lista-nomes" aria-label="Nomes do slide"></ul>
+        <div class="op-vazio" id="nomes-vazio" hidden>
+          <i data-ico="nomes"></i>
+          <p><b>Nenhum nome ainda.</b><br>Digite acima ou traga da recepção.</p>
+        </div>
+        </div>
+
+        <div class="op-vista-aparencia" id="vista-aparencia" hidden>
+        <div class="op-escopo">
+          <div class="segmento segmento--p" role="radiogroup" aria-label="Aplicar a aparência a" id="escopo-estilo">
+            <button type="button" class="segmento__opcao" role="radio" data-valor="global">Todos os slides</button>
+            <button type="button" class="segmento__opcao" role="radio" data-valor="slide">Só este slide</button>
+          </div>
+          <span class="op-escopo__info" id="escopo-info"></span>
+          <div class="op-escopo__acoes">
+            <select id="tema-rapido" aria-label="Temas rápidos">
+              <option value="">Temas rápidos…</option>
+            </select>
+            <button type="button" class="botao botao--p" id="estilo-padrao"><i data-ico="desfazer"></i>Padrão</button>
+          </div>
+        </div>
+        <div class="op-alvo" role="radiogroup" aria-label="O que editar">
+          <span>Editar:</span>
+          <div class="segmento segmento--p" id="alvo-estilo">
+            <button type="button" class="segmento__opcao" role="radio" data-valor="nomes"><i data-ico="nomes"></i>Nomes</button>
+            <button type="button" class="segmento__opcao" role="radio" data-valor="titulo"><i data-ico="titulo"></i>Título</button>
+          </div>
+        </div>
+        <div class="op-estilo" id="controles-estilo"></div>
+        <div class="op-estilo" id="controles-titulo" hidden></div>
+        </div>
+      </div>
+    </article>
+    <article class="cartao op3-painel" data-painel="fundo" aria-label="Fundo e vídeos">
+      <header class="op3-painel__cab" draggable="true" title="Arraste para mudar o lugar · puxe o canto para mudar o tamanho">
+        <i data-ico="alca"></i><h2><i data-ico="video"></i>Fundo e vídeos</h2>
+      </header>
+      <div class="op3-painel__corpo">
+        <div class="op-grupo">
+          <div class="op-sec-cab">
+            <h3>Fundo</h3>
+            <div class="segmento segmento--p op-fundo-escopo" role="radiogroup" id="escopo-fundo" aria-label="Fundo para">
+              <button type="button" class="segmento__opcao" role="radio" data-valor="global" title="O mesmo fundo para todos os slides">Todos os slides</button>
+              <button type="button" class="segmento__opcao" role="radio" data-valor="slide" title="Um fundo só para o slide selecionado (ex.: a abertura com vídeo)">Só este slide</button>
+            </div>
+          </div>
+          <div class="segmento segmento--p segmento--4" role="radiogroup" id="fundo-tipo" aria-label="Tipo de fundo">
+            <button type="button" class="segmento__opcao" role="radio" data-valor="transparente" title="Os nomes aparecem por cima do que já está projetado">Transparente</button>
+            <button type="button" class="segmento__opcao" role="radio" data-valor="cor">Cor</button>
+            <button type="button" class="segmento__opcao" role="radio" data-valor="gradiente">Gradiente</button>
+            <button type="button" class="segmento__opcao" role="radio" data-valor="midia">Vídeo / imagem</button>
+          </div>
+          <p class="op-dica" id="fundo-dica"></p>
+          <div class="op-estilo op-estilo--fundo" id="controles-fundo"></div>
+        </div>
+
+        <div class="op-grupo">
+          <div class="op-sec-cab">
+            <h3>Biblioteca</h3>
+            <label class="botao botao--p botao--primario op-importar">
+              <i data-ico="upload"></i>Importar
+              <input type="file" id="midia-arquivo" accept="video/*,image/*,.mkv,.avi,.wmv,.mov,.flv,.mpg,.mpeg" multiple hidden>
+            </label>
+          </div>
+          <div class="op-envio" id="envio" hidden>
+            <span id="envio-texto"></span>
+            <div class="op-barra-progresso"><i id="envio-barra"></i></div>
+          </div>
+          <div class="op-midias" id="lista-midias"></div>
+          <div class="op-vazio op-vazio--p" id="midias-vazio" hidden>
+            <i data-ico="video"></i>
+            <p><b>Biblioteca vazia.</b><br>Clique em <b>Importar</b> ou arraste arquivos para cá.</p>
+          </div>
+        </div>
+
+        <div class="op-grupo">
+          <h3>Reprodução <small class="op-h-nota">vale na hora</small></h3>
+          <div class="op-reproducao">
+            <button type="button" class="botao" id="rep-pausar"><i data-ico="pausa"></i><span>Pausar vídeo</span></button>
+            <button type="button" class="botao" id="rep-mudo" title="Liga / desliga o som do vídeo"><i data-ico="mudo"></i><span>Sem som</span></button>
+            <input type="range" id="rep-volume" min="0" max="100" step="1" aria-label="Volume do vídeo">
+            <output id="rep-volume-valor">0%</output>
+          </div>
+          <p class="op-dica">A prévia é sempre muda, mas pausa junto.</p>
+        </div>
+      </div>
+    </article>
+    </section>
+  </main>
+
+  <footer class="op-rodape">
+    <span id="rodape-atalhos"></span>
+    <span class="op-rodape__fim"><span id="rodape-camada"></span> · <span id="rodape-endereco"></span></span>
+  </footer>
+
+  <!-- ============================ CONFIGURAÇÕES ============================ -->
+  <div class="modal op3-config" id="modal-config" hidden>
+    <div class="modal__caixa op3-config__caixa" role="dialog" aria-modal="true" aria-labelledby="config-titulo">
+      <div class="op3-config__cab">
+        <h2 id="config-titulo"><i data-ico="engrenagem"></i>Configurações</h2>
+        <button type="button" class="op-icone" id="config-fechar" title="Fechar (Esc)"><i data-ico="x"></i></button>
+      </div>
+      <nav class="op-abas op3-config__abas" role="tablist">
+        <button class="op-aba" role="tab" data-config="tela"><i data-ico="monitor"></i>Tela de projeção</button>
+        <button class="op-aba" role="tab" data-config="link"><i data-ico="link"></i>Link e Holyrics</button>
+        <button class="op-aba" role="tab" data-config="geral"><i data-ico="engrenagem"></i>Geral</button>
+        <button class="op-aba" role="tab" data-config="atalhos"><i data-ico="teclado"></i>Atalhos</button>
+        <button class="op-aba" role="tab" data-config="backup"><i data-ico="salvar"></i>Backup e sistema</button>
+      </nav>
+      <div class="op3-config__corpo">
+        <div class="op-painel" data-config-painel="tela">
+<div class="op-grupo op-camada" id="camada-cartao">
+          <div class="op-camada__cab">
+            <i data-ico="camadas"></i>
+            <div>
+              <h3 id="camada-titulo">Camada de projeção</h3>
+              <p class="op-dica" id="camada-texto"></p>
+            </div>
+          </div>
+          <div class="acoes op-camada__acoes">
+            <button type="button" class="botao botao--primario" id="tela-abrir"><i data-ico="reabrir"></i><span>Abrir</span></button>
+            <button type="button" class="botao" id="tela-identificar"><i data-ico="identificar"></i>Identificar</button>
+            <button type="button" class="botao" id="tela-fechar"><i data-ico="x"></i>Fechar</button>
+          </div>
+          <div class="op-instalar" id="camada-instalar" hidden>
+            <h4>Transparência sobre outros programas</h4>
+            <p>Instale uma vez (precisa de internet) para os nomes ficarem por cima do Holyrics, PowerPoint etc.</p>
+            <ol class="passos" id="camada-passos"></ol>
+            <div class="acoes">
+              <button type="button" class="botao botao--primario" id="camada-instalar-btn"><i data-ico="download"></i>Instalar camada</button>
+              <a class="botao" href="https://nodejs.org/pt-br/download" target="_blank" rel="noopener" id="camada-node-link"><i data-ico="link"></i>Baixar Node.js</a>
+            </div>
+            <pre class="op-log" id="camada-erro" hidden></pre>
+          </div>
+        </div>
+<div class="op-grupo">
+          <div class="op-sec-cab">
+            <h3>Monitor</h3>
+            <button type="button" class="botao botao--p" id="telas-atualizar"><i data-ico="reabrir"></i>Atualizar</button>
+          </div>
+          <p class="op-dica"><kbd>Windows</kbd> + <kbd>P</kbd> › <b>Estender</b>. Depois clique no monitor da projeção.</p>
+          <div class="op-mapa-telas" id="mapa-telas" aria-label="Disposição dos monitores"></div>
+          <div class="op-telas" id="lista-telas" role="radiogroup" aria-label="Monitores"></div>
+          <p class="op-alerta" id="telas-alerta" hidden></p>
+        </div>
+<div class="op-grupo">
+          <h3>Janela</h3>
+          <div class="segmento segmento--p" role="radiogroup" id="modo-janela" aria-label="Modo da janela de projeção">
+            <button type="button" class="segmento__opcao" role="radio" data-valor="cheia" title="Ocupa o monitor inteiro; os cliques passam para o programa de trás">Tela cheia</button>
+            <button type="button" class="segmento__opcao" role="radio" data-valor="janela" title="Janela menor e móvel, para conferir com um monitor só">Janela de teste</button>
+          </div>
+          <label class="interruptor interruptor--p op-mt"><input type="checkbox" id="pref-marcacao" role="switch">
+            <span class="interruptor__trilho" aria-hidden="true"><span class="interruptor__bola"></span></span>
+            <span class="interruptor__texto" title="Mostra o contorno tracejado da janela de teste (e permite arrastá-la)">Marcação da janela</span></label>
+        </div>
+<div class="op-grupo">
+          <h3>Proporção da prévia</h3>
+          <div class="segmento segmento--p segmento--6" role="radiogroup" id="proporcao" aria-label="Proporção">
+            <button type="button" class="segmento__opcao" role="radio" data-valor="auto">Do monitor</button>
+            <button type="button" class="segmento__opcao" role="radio" data-valor="16:9">16:9</button>
+            <button type="button" class="segmento__opcao" role="radio" data-valor="16:10">16:10</button>
+            <button type="button" class="segmento__opcao" role="radio" data-valor="4:3">4:3</button>
+            <button type="button" class="segmento__opcao" role="radio" data-valor="21:9">21:9</button>
+            <button type="button" class="segmento__opcao" role="radio" data-valor="9:16">9:16</button>
+          </div>
+        </div>
+        </div>
+        <div class="op-painel" data-config-painel="link" hidden>
+<div class="op-grupo op-link" id="grupo-link">
+          <div class="op-sec-cab">
+            <h3><i data-ico="link"></i>Link da projeção</h3>
+            <button type="button" class="botao botao--p" id="link-novo" title="Os links copiados antes param de funcionar"><i data-ico="reabrir"></i>Gerar novo</button>
+          </div>
+          <div class="segmento segmento--p" role="radiogroup" id="link-fundo" aria-label="Fundo do link">
+            <button type="button" class="segmento__opcao" role="radio" data-valor="preto" title="Para TV, outro computador ou navegador">Fundo preto</button>
+            <button type="button" class="segmento__opcao" role="radio" data-valor="transparente" title="Para OBS, vMix ou sobre um vídeo (fonte de navegador)">Fundo transparente</button>
+          </div>
+          <div class="op-link__linha">
+            <span class="op-link__rotulo">Este PC</span>
+            <input type="text" id="link-local" readonly aria-label="Link neste computador">
+            <button type="button" class="botao botao--p" data-copiar="link-local"><i data-ico="duplicar"></i>Copiar</button>
+            <a class="op-icone" id="link-abrir" target="_blank" rel="noopener" title="Abrir em nova aba"><i data-ico="projetar"></i></a>
+          </div>
+          <div class="op-link__linha" id="linha-rede">
+            <span class="op-link__rotulo">Rede</span>
+            <input type="text" id="link-rede" readonly aria-label="Link para outros aparelhos da rede">
+            <button type="button" class="botao botao--p" data-copiar="link-rede"><i data-ico="duplicar"></i>Copiar</button>
+          </div>
+          <div class="op-link__linha">
+            <span class="op-link__rotulo">HTML</span>
+            <input type="text" id="link-html" readonly aria-label="Código HTML (iframe)">
+            <button type="button" class="botao botao--p" data-copiar="link-html"><i data-ico="duplicar"></i>Copiar</button>
+          </div>
+          <p class="op-dica" id="link-dica">Rede: outro PC, TV ou OBS no mesmo Wi-Fi. Só mostra, não controla.</p>
+        </div>
+<div class="op-grupo op-link op-link--cmd" id="grupo-comandos">
+          <h3><i data-ico="teclado"></i>Comandos por URL <small class="op-h-nota">Holyrics · Stream Deck</small></h3>
+          <div id="lista-comandos-url"></div>
+          <p class="op-dica">No Holyrics: item <b>API</b> com requisição HTTP para a URL. Só funciona neste computador.</p>
+        </div>
+        </div>
+        <div class="op-painel" data-config-painel="geral" hidden>
+<div class="op-grupo">
+          <h3>Edição com a projeção no ar</h3>
+          <div class="segmento segmento--p" role="radiogroup" id="modo-atualizacao" aria-label="Atualização da projeção">
+            <button type="button" class="segmento__opcao" role="radio" data-valor="instantanea" title="O que você edita no slide que está no ar aparece imediatamente">Na hora</button>
+            <button type="button" class="segmento__opcao" role="radio" data-valor="confirmar" title="A projeção só muda ao clicar em Enviar alterações (Ctrl+Enter)">Ao confirmar</button>
+          </div>
+          <p class="op-dica">Ao confirmar: use <b>Enviar alterações</b> (<kbd>Ctrl</kbd>+<kbd>Enter</kbd>).</p>
+          <div class="op-alternancias">
+            <label class="interruptor interruptor--p"><input type="checkbox" id="pref-confirmar-limpar" role="switch">
+              <span class="interruptor__trilho" aria-hidden="true"><span class="interruptor__bola"></span></span>
+              <span class="interruptor__texto">Confirmar antes de limpar</span></label>
+            <label class="interruptor interruptor--p"><input type="checkbox" id="pref-abrir-ao-iniciar" role="switch">
+              <span class="interruptor__trilho" aria-hidden="true"><span class="interruptor__bola"></span></span>
+              <span class="interruptor__texto">Abrir a projeção ao iniciar</span></label>
+            <label class="interruptor interruptor--p"><input type="checkbox" id="pref-desligar-ao-fechar" role="switch">
+              <span class="interruptor__trilho" aria-hidden="true"><span class="interruptor__bola"></span></span>
+              <span class="interruptor__texto" title="Os celulares da recepção também param">Desligar tudo ao fechar esta tela</span></label>
+          </div>
+        </div>
+
+        <div class="op-grupo">
+          <h3>Painéis da tela de operação</h3>
+          <p class="op-dica">Arraste pelo título para mudar o lugar e puxe o canto para mudar o tamanho.</p>
+          <div class="op-alternancias">
+            <label class="interruptor interruptor--p"><input type="checkbox" id="pref-trancar" role="switch">
+              <span class="interruptor__trilho" aria-hidden="true"><span class="interruptor__bola"></span></span>
+              <span class="interruptor__texto">Trancar painéis</span></label>
+          </div>
+          <div class="acoes op-mt"><button type="button" class="botao" id="layout-padrao"><i data-ico="desfazer"></i>Voltar ao layout padrão</button><button type="button" class="botao" id="abrir-zoom"><i data-ico="zoom"></i>Zoom da página, painéis e letras</button></div>
+        </div>
+<div class="op-grupo">
+          <h3>Aplicativo e atualizações</h3>
+          <div id="op-app" class="op-app"></div>
+        </div>
+        <div class="op-grupo">
+          <h3>Navegador de inicialização</h3>
+          <p class="op-dica">Usado pelo <b>INICIAR_SISTEMA.bat</b> na próxima vez.</p>
+          <div class="op-navegadores" id="lista-navegadores" role="radiogroup" aria-label="Navegador de inicialização"></div>
+        </div>
+        </div>
+        <div class="op-painel" data-config-painel="atalhos" hidden>
+<div class="op-grupo">
+          <div class="op-sec-cab">
+            <h3>Atalhos de teclado</h3>
+            <button type="button" class="botao botao--p" id="atalhos-padrao"><i data-ico="desfazer"></i>Restaurar padrões</button>
+          </div>
+          <p class="op-dica">Pode usar a <b>mesma tecla em mais de uma ação</b>: cada toque alterna entre elas. Ex.: F6 em <b>Ocultar texto</b> e <b>Mostrar texto</b>, ou F5 em <b>Projetar</b> e <b>Sair da projeção</b>.</p>
+          <div class="op-atalhos" id="lista-atalhos"></div>
+          <label class="interruptor interruptor--p"><input type="checkbox" id="pref-atalhos-globais" role="switch">
+            <span class="interruptor__trilho" aria-hidden="true"><span class="interruptor__bola"></span></span>
+            <span class="interruptor__texto" title="Funcionam com outro programa em foco (precisa da camada). As teclas deixam de chegar aos outros programas.">Atalhos globais</span></label>
+        </div>
+        </div>
+        <div class="op-painel" data-config-painel="backup" hidden>
+<div class="op-grupo">
+          <h3>Backup</h3>
+          <p class="op-dica">Tudo salva sozinho. Um ponto de restauração por dia.</p>
+          <div class="acoes">
+            <a class="botao" href="/api/projecao/backup" download><i data-ico="download"></i>Baixar</a>
+            <label class="botao"><i data-ico="upload"></i>Importar<input type="file" id="backup-arquivo" accept=".json,application/json" hidden></label>
+            <button type="button" class="botao" id="backup-criar"><i data-ico="salvar"></i>Criar ponto</button>
+          </div>
+          <details class="op-detalhes" id="backups-detalhes">
+            <summary>Pontos de restauração</summary>
+            <ul class="op-backups" id="lista-backups"></ul>
+          </details>
+        </div>
+<div class="op-grupo">
+          <h3>Sistema</h3>
+          <div class="acoes">
+            <a class="botao" href="/painel.html" target="_blank"><i data-ico="recepcao"></i>Painel dos celulares</a>
+            <button type="button" class="botao botao--perigo" id="btn-desligar"><i data-ico="energia"></i>Desligar sistema</button>
+          </div>
+          <details class="op-detalhes" id="diag-detalhes">
+            <summary>Diagnóstico</summary>
+            <div id="diagnostico"></div>
+          </details>
+        </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================ JANELAS ============================ -->
+  <div class="modal" id="modal" hidden>
+    <div class="modal__caixa" role="alertdialog" aria-modal="true" aria-labelledby="modal-titulo" aria-describedby="modal-texto">
+      <h2 id="modal-titulo"></h2>
+      <p id="modal-texto"></p>
+      <div class="modal__acoes">
+        <button type="button" class="botao" id="modal-cancelar">Cancelar</button>
+        <button type="button" class="botao botao--perigo" id="modal-confirmar">Confirmar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Trazer nomes da recepção -->
+  <div class="modal" id="modal-auto" hidden role="dialog" aria-modal="true" aria-labelledby="auto-titulo">
+    <div class="modal__caixa">
+      <h2 id="auto-titulo">Este slide já tem nomes</h2>
+      <p id="auto-texto">O que fazer com os nomes que já estão no slide?</p>
+      <div class="op-auto__escolhas">
+        <button type="button" class="botao botao--primario" id="auto-acrescentar"><i data-ico="mais"></i>Acrescentar<small>mantém os nomes e soma os da recepção</small></button>
+        <button type="button" class="botao botao--perigo" id="auto-substituir"><i data-ico="lixeira"></i>Excluir os atuais<small>fica só com os nomes da recepção</small></button>
+      </div>
+      <div class="modal__acoes"><button type="button" class="botao" id="auto-cancelar">Cancelar</button></div>
+    </div>
+  </div>
+
+  <div class="modal" id="modal-recepcao" hidden>
+    <div class="modal__caixa modal__caixa--larga" role="dialog" aria-modal="true" aria-labelledby="rec-titulo">
+      <h2 id="rec-titulo">Nomes da recepção</h2>
+      <p>Cadastros dos celulares (anônimos não aparecem).</p>
+      <p class="op-rec-pronta op-rec-pronta--modal" id="rec-situacao-modal" data-estado="desconectada"><i class="op-rec-pronta__ponto"></i><span></span></p>
+      <label class="campo"><span class="campo__rotulo">Lista</span><select id="rec-lista"></select></label>
+      <div class="op-rec-previa" id="rec-previa"></div>
+      <label class="interruptor interruptor--p"><input type="checkbox" id="rec-ligar" role="switch">
+        <span class="interruptor__trilho" aria-hidden="true"><span class="interruptor__bola"></span></span>
+        <span class="interruptor__texto" title="Novos cadastros entram sozinhos neste slide">Manter ligado</span></label>
+      <div class="modal__acoes">
+        <button type="button" class="botao" id="rec-cancelar">Cancelar</button>
+        <button type="button" class="botao botao--primario" id="rec-confirmar">Trazer nomes</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Listas salvas -->
+  <div class="modal" id="modal-listas" hidden>
+    <div class="modal__caixa modal__caixa--larga" role="dialog" aria-modal="true" aria-labelledby="listas-titulo">
+      <h2 id="listas-titulo">Listas salvas</h2>
+      <p>Guarde a lista deste slide para usar depois.</p>
+      <form class="op-adicionar" id="form-salvar-lista" autocomplete="off">
+        <input type="text" id="lista-nome" maxlength="80" placeholder="Nome da lista (ex.: Conferência 2026)" aria-label="Nome da lista">
+        <button type="submit" class="botao botao--primario"><i data-ico="salvar"></i>Salvar lista atual</button>
+      </form>
+      <ul class="op-listas" id="listas-salvas"></ul>
+      <div class="modal__acoes">
+        <button type="button" class="botao" id="listas-fechar">Fechar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Escolha de fonte -->
+  <div class="op-pop" id="pop-fontes" hidden>
+    <div class="op-pop__cab">
+      <input type="search" id="fonte-busca" placeholder="Procurar fonte instalada…" autocomplete="off" aria-label="Procurar fonte">
+      <button type="button" class="op-icone" id="fontes-atualizar" title="Ler as fontes de novo (depois de instalar uma fonte)"><i data-ico="reabrir"></i></button>
+    </div>
+    <ul class="op-pop__lista" id="lista-fontes" role="listbox"></ul>
+    <p class="op-pop__rodape" id="fontes-info"></p>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="js/operacao/main.js"></script>
+</body>
+</html>

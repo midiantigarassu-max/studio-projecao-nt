@@ -1,0 +1,19 @@
+# Dados do usuário: nunca vão para o GitHub
+dados/
+dados-studio/
+biblioteca/midia/*
+!biblioteca/midia/LEIA.txt
+ferramentas/*.exe
+camada-projecao/node_modules/
+ENDERECO-DOS-CELULARES.txt
+*.db
+*.log
+
+# Montagem
+build/
+dist/
+__pycache__/
+*.pyc
+*.spec.bak
+node_modules/
+.wrangler/

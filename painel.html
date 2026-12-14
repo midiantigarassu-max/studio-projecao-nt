@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="pt-BR" translate="no">
+<head>
+  <meta charset="UTF-8">
+  <meta name="google" content="notranslate">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#05070f">
+  <title>Painel · Studio de Projeção NT</title>
+  <link rel="icon" href="assets/icons/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/responsive.css">
+  <link rel="stylesheet" href="css/painel.css">
+  <link rel="stylesheet" href="css/atualizacao.css">
+</head>
+<body>
+  <header class="pn-topo">
+    <img class="pn-topo__igreja" src="assets/images/logo.png" alt="Igreja Novo Tempo Igarassu">
+    <div class="pn-topo__titulo">
+      <h1><span id="titulo-sistema">Boas-Vindas</span></h1>
+      <span>Painel do computador da projeção</span>
+    </div>
+    <span class="status" id="status" data-estado="conectando">
+      <i class="status__ponto"></i><span class="status__texto">Verificando…</span>
+    </span>
+    <img class="pn-topo__mm" src="assets/images/logo-multimidia.png" alt="Multimídia">
+  </header>
+
+  <main class="pn">
+    <!-- Aberto fora do computador da projeção -->
+    <section class="cartao" id="fora-do-pc" hidden>
+      <h2 class="cartao__titulo">Este painel é do computador da projeção</h2>
+      <p class="cartao__sub">No celular, use o formulário de visitantes.</p>
+      <a class="botao botao--primario" href="/#recepcao">Abrir o formulário de visitantes</a>
+    </section>
+
+    <!-- Desligado -->
+    <section class="cartao" id="desligado" hidden>
+      <h2 class="cartao__titulo">Sistema desligado</h2>
+      <p class="cartao__sub">Os nomes continuam salvos neste computador. Para ligar de novo, dê dois cliques em <b>INICIAR.bat</b>.</p>
+    </section>
+
+    <div id="conteudo-painel" hidden>
+      <div class="pn-heroi">
+        <!-- QR Code dos celulares -->
+        <section class="pn-qr">
+          <div class="pn-qr__cab">
+            <span class="pn-etiqueta">Celulares da recepção</span>
+            <h2>Aponte a câmera do celular</h2>
+            <p id="qr-texto">O celular precisa estar no <b>mesmo Wi-Fi</b> deste computador.</p>
+            <div class="pn-qr__modo" id="qr-modo" role="group" aria-label="Qual link mostrar" hidden>
+              <button type="button" data-modo="nuvem" aria-pressed="true">Internet</button>
+              <button type="button" data-modo="local" aria-pressed="false">Rede da igreja</button>
+            </div>
+          </div>
+          <div class="pn-qr__corpo">
+            <div class="pn-qr__moldura"><img class="qr" id="qr" alt="QR Code com o link do formulário de visitantes" width="260" height="260"></div>
+            <div class="pn-qr__link">
+              <span class="campo__rotulo">Ou digite no navegador:</span>
+              <code class="link-grande" id="link">—</code>
+              <button type="button" class="botao" id="copiar-link">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
+                Copiar link
+              </button>
+              <p class="alerta-rede" id="sem-rede" hidden>Este computador não parece estar no Wi-Fi/cabo. Conecte à rede da igreja e abra o INICIAR.bat de novo.</p>
+              <div id="outros" hidden>
+                <span class="campo__rotulo">Se não abrir, tente:</span>
+                <ul class="outros-links" id="outros-lista"></ul>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Os 3 acessos -->
+        <nav class="pn-acessos" aria-label="Acessos">
+          <a class="pn-acesso pn-acesso--studio" href="/operacao.html" target="_blank" rel="noopener">
+            <img src="assets/images/logo-multimidia.png" alt="" class="pn-acesso__img">
+            <span class="pn-acesso__texto"><b>Studio de Projeção NT</b><small>Slides com os nomes, vídeos e a tela de projeção</small></span>
+            <svg class="ico pn-acesso__seta" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+          </a>
+          <a class="pn-acesso pn-acesso--form" href="/recepcao/" target="_blank" rel="noopener">
+            <span class="pn-acesso__ico"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg></span>
+            <span class="pn-acesso__texto"><b>Formulário de visitantes</b><small>Cadastrar visitantes neste computador</small></span>
+            <svg class="ico pn-acesso__seta" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+          </a>
+          <a class="pn-acesso pn-acesso--adm" href="/#ajustes" target="_blank" rel="noopener">
+            <span class="pn-acesso__ico"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span>
+            <span class="pn-acesso__texto"><b>Área do administrador</b><small id="info-adm">Senhas, cultos, título e planilha</small></span>
+            <svg class="ico pn-acesso__seta" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+          </a>
+        </nav>
+      </div>
+
+      <div class="pn-extras">
+        <details class="cartao pn-dobra">
+          <summary>Como abrir no celular</summary>
+          <ol class="passos">
+            <li>Conecte o celular ao <b>mesmo Wi-Fi</b> deste computador e desligue os dados móveis.</li>
+            <li>Abra a <b>câmera</b> e aponte para o QR Code, <i>ou</i> abra o <b>Chrome</b> (Android) / <b>Safari</b> (iPhone) e digite o link exatamente como está acima (começa com <code>http://</code>, sem "s").</li>
+            <li>Digite a <b>senha da recepção</b>. O celular fica lembrado.</li>
+            <li>Para virar "aplicativo": no Android, menu <b>⋮ › Adicionar à tela inicial</b>; no iPhone, <b>Compartilhar › Adicionar à Tela de Início</b>.</li>
+          </ol>
+          <p class="dica">O ponto verde "Ao vivo" no topo da tela do celular mostra que ele está conectado.</p>
+        </details>
+
+        <details class="cartao pn-dobra">
+          <summary>Abrir a projeção antiga (navegador)</summary>
+          <p class="cartao__sub">Escolha o navegador. A escolha fica lembrada para a próxima vez.</p>
+          <div class="navegadores" id="navegadores"></div>
+          <div class="acoes acoes--secundarias">
+            <a class="botao" href="/#projecao">Abrir aqui, nesta aba</a>
+          </div>
+        </details>
+
+        <section class="cartao pn-nuvem" aria-labelledby="pn-nuvem-titulo">
+          <h2 class="cartao__titulo" id="pn-nuvem-titulo">Celulares pela internet (nuvem)</h2>
+          <div id="pn-nuvem"><p class="cartao__sub">Carregando…</p></div>
+        </section>
+
+        <section class="cartao pn-app" aria-labelledby="pn-app-titulo">
+          <h2 class="cartao__titulo" id="pn-app-titulo">Aplicativo e atualizações</h2>
+          <div id="pn-app"><p class="cartao__sub">Carregando…</p></div>
+        </section>
+
+        <section class="cartao pn-desligar">
+          <div>
+            <h2 class="cartao__titulo">Desligar o sistema</h2>
+            <p class="cartao__sub">Celulares e projeção param até ligar de novo. Os nomes <b>não</b> são apagados.</p>
+          </div>
+          <button type="button" class="botao botao--perigo" id="desligar">Desligar</button>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <div class="modal" id="modal" hidden>
+    <div class="modal__caixa" role="alertdialog" aria-modal="true" aria-labelledby="modal-titulo" aria-describedby="modal-texto">
+      <h2 id="modal-titulo"></h2>
+      <p id="modal-texto"></p>
+      <div class="modal__acoes">
+        <button type="button" class="botao" id="modal-cancelar">Cancelar</button>
+        <button type="button" class="botao botao--perigo" id="modal-confirmar">Confirmar</button>
+      </div>
+    </div>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="js/painel.js"></script>
+</body>
+</html>

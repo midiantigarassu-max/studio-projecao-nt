@@ -1,0 +1,2 @@
+﻿Os vídeos e imagens importados pela Operação (aba Fundo e vídeos) ficam nesta pasta.
+Para levar para outro computador, copie esta pasta junto com a pasta "dados".

@@ -1,0 +1,4 @@
+# Só para MONTAR o .exe (o sistema em si usa apenas a biblioteca padrão do Python)
+pyinstaller==6.11.1
+pystray==0.19.5
+pillow==11.0.0

@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="pt-BR" translate="no">
+<head>
+  <meta charset="UTF-8">
+  <meta name="google" content="notranslate">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#05070f">
+  <title>Boas-Vindas · Novo Tempo Igarassu</title>
+  <link rel="icon" href="assets/icons/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/responsive.css">
+  <link rel="stylesheet" href="css/chat.css">
+</head>
+<body>
+  <!-- Cabeçalho fixo com logo e abas -->
+  <header class="topo">
+    <div class="topo__barra">
+      <img class="logo" src="assets/images/logo.png" alt="Novo Tempo Igarassu">
+      <span class="status" id="status" data-estado="conectando" title="Conexão em tempo real">
+        <i class="status__ponto"></i><span class="status__texto">Conectando…</span>
+      </span>
+    </div>
+    <h1 class="topo__titulo" id="titulo-sistema">Boas-Vindas</h1>
+    <nav class="abas" role="tablist" aria-label="Áreas do sistema">
+      <button class="aba" role="tab" id="aba-recepcao" data-aba="recepcao" aria-controls="painel-recepcao">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg>
+        Recepção
+      </button>
+      <button class="aba" role="tab" id="aba-projecao" data-aba="projecao" aria-controls="painel-projecao">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+        Projeção
+      </button>
+      <button class="aba aba--ajustes" hidden role="tab" id="aba-ajustes" data-aba="ajustes" aria-controls="painel-ajustes" title="Ajustes (administrador)">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <span class="aba__texto">Ajustes</span>
+      </button>
+    </nav>
+  </header>
+
+  <!-- Aviso de configuração (aparece só se o Supabase não estiver configurado) -->
+  <section class="aviso" id="aviso-config" hidden>
+    <h2>Configuração pendente</h2>
+    <p id="aviso-config-texto"></p>
+  </section>
+
+  <main class="conteudo">
+    <!-- ============================ RECEPÇÃO ============================ -->
+    <section class="painel" id="painel-recepcao" role="tabpanel" aria-labelledby="aba-recepcao" hidden>
+
+      <!-- Login da equipe (uma vez por aparelho) -->
+      <div class="cartao" id="login" hidden>
+        <h2 class="cartao__titulo">Entrar na recepção</h2>
+        <p class="cartao__sub">Digite a senha da equipe do Ministério de Boas-Vindas.</p>
+        <form id="form-login" class="form" novalidate>
+          <label class="campo">
+            <span class="campo__rotulo">Senha da recepção</span>
+            <input type="password" id="login-senha" autocomplete="current-password" required>
+          </label>
+          <p class="erro" id="login-erro" role="alert"></p>
+          <button type="submit" class="botao botao--primario" id="login-botao">Entrar</button>
+        </form>
+      </div>
+
+      <!-- Formulário de cadastro -->
+      <div id="recepcao-area" hidden>
+        <div class="cartao">
+          <div class="cartao__cabeca">
+            <h2 class="cartao__titulo">Novo visitante</h2>
+            <button type="button" class="link" id="sair" title="Sair da conta neste aparelho">Sair</button>
+          </div>
+
+          <div class="lista-atual" id="r-lista">
+            <div class="lista-travada" id="r-travada" hidden>
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+              <span class="lista-travada__texto"><small>Cadastrando em</small><b id="r-travada-texto"></b></span>
+              <button type="button" class="lista-travada__lapis" id="r-destravar" title="Trocar o culto ou a data" aria-label="Trocar o culto ou a data">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+              </button>
+            </div>
+            <div class="lista-atual__linha">
+              <label class="campo campo--culto">
+                <span class="campo__rotulo">Culto</span>
+                <select id="r-culto"></select>
+              </label>
+              <label class="campo campo--data">
+                <span class="campo__rotulo">Data</span>
+                <input type="date" id="r-data">
+              </label>
+            </div>
+            <label class="campo" id="r-campo-evento" hidden>
+              <span class="campo__rotulo">Nome do evento <em>*</em></span>
+              <input type="text" id="r-evento" maxlength="60" list="r-eventos" autocomplete="off" placeholder="Ex.: Conferência de Jovens">
+            </label>
+            <datalist id="r-eventos"></datalist>
+            <p class="lista-atual__dica" id="r-dica"></p>
+            <button type="button" class="botao botao--p lista-atual__ok" id="r-confirmar-lista">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>Confirmar culto e data
+            </button>
+          </div>
+          <span class="campo__erro" data-erro="culto"></span>
+
+          <form id="form-visitante" class="form" novalidate autocomplete="off">
+            <label class="interruptor">
+              <input type="checkbox" id="anonimo" role="switch">
+              <span class="interruptor__trilho" aria-hidden="true"><span class="interruptor__bola"></span></span>
+              <span class="interruptor__texto">Visitante anônimo <small>não aparece na projeção</small></span>
+            </label>
+
+            <label class="campo" id="campo-nome">
+              <span class="campo__rotulo">Nome completo <em>*</em></span>
+              <input type="text" id="nome" name="nome" maxlength="120" autocapitalize="words" enterkeyhint="next" required>
+              <span class="campo__erro" data-erro="nome"></span>
+            </label>
+
+            <div class="linha">
+              <label class="campo campo--idade">
+                <span class="campo__rotulo">Idade <small>(opcional)</small></span>
+                <input type="number" id="idade" name="idade" inputmode="numeric" min="0" max="130" step="1" enterkeyhint="next">
+                <span class="campo__erro" data-erro="idade"></span>
+              </label>
+
+              <div class="campo campo--classe">
+                <span class="campo__rotulo" id="rotulo-classe">Classificação <small>(opcional)</small></span>
+                <div class="segmento" role="radiogroup" aria-labelledby="rotulo-classe">
+                  <button type="button" class="segmento__opcao" role="radio" aria-checked="false" data-valor="adulto">Adulto</button>
+                  <button type="button" class="segmento__opcao" role="radio" aria-checked="false" data-valor="crianca">Criança</button>
+                </div>
+                <span class="campo__erro" data-erro="classificacao"></span>
+              </div>
+            </div>
+
+            <label class="campo">
+              <span class="campo__rotulo">Telefone <small>(opcional)</small></span>
+              <input type="tel" id="telefone" name="telefone" inputmode="tel" placeholder="(81) 98765-4321" maxlength="15" enterkeyhint="done">
+              <span class="campo__erro" data-erro="telefone"></span>
+            </label>
+
+            <button type="submit" class="botao botao--primario botao--grande" id="cadastrar">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+              Cadastrar visitante
+            </button>
+          </form>
+        </div>
+
+        <div class="cartao cartao--pasta" id="r-cadastrados">
+          <button type="button" class="cartao__cabeca pasta__cab" id="r-pasta" aria-expanded="false" aria-controls="r-pasta-corpo">
+            <svg class="ico pasta__ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+            <span class="pasta__titulo">
+              <span class="cartao__titulo">Visitantes cadastrados</span>
+              <span class="cartao__lista" id="r-lista-nome"></span>
+            </span>
+            <span class="contador" id="contador-recepcao">0</span>
+            <svg class="ico pasta__seta" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+          </button>
+          <div class="rec-situacao" id="r-situacao" data-estado="desconectada">
+            <span class="rec-situacao__info"><i class="rec-situacao__ponto"></i><b id="r-situacao-texto">Recepção</b><small id="r-situacao-det"></small></span>
+          </div>
+          <p class="rec-ligacao">
+            <span>Ligado ao computador <b id="r-ligado-pc">—</b></span>
+            <span>Este celular: <b id="r-este-cel">—</b> <button type="button" class="link" id="r-renomear" title="Dar um nome a este celular (ex.: Celular da Ana)">renomear</button></span>
+          </p>
+          <button type="button" class="botao botao--finalizar" id="r-finalizar">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>
+            <span id="r-finalizar-texto">Marcar como finalizado</span>
+          </button>
+          <div class="pasta__corpo" id="r-pasta-corpo" hidden>
+          <p class="cartao__sub info-anonimos" id="info-anonimos" hidden></p>
+          <button type="button" class="botao botao--relatorio" id="copiar-relatorio" disabled>
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6a1 1 0 0 1 1 1v1H8V5a1 1 0 0 1 1-1z"/><path d="M8 6H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-2"/><path d="M8 12h8M8 16h5"/></svg>
+            <span id="copiar-relatorio-texto">Copiar relatório</span>
+          </button>
+          <button type="button" class="botao botao--compartilhar" id="compartilhar-relatorio" hidden title="Enviar o relatório (WhatsApp, e-mail…)">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+            Compartilhar relatório
+          </button>
+          <p class="vazio" id="vazio-recepcao">Nenhum visitante cadastrado nesta lista.</p>
+          <ul class="lista" id="lista-recepcao"></ul>
+          <button type="button" class="botao botao--zerar" id="r-zerar" hidden>
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+            Zerar lista
+          </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================ PROJEÇÃO ============================ -->
+    <section class="painel" id="painel-projecao" role="tabpanel" aria-labelledby="aba-projecao" hidden>
+      <div class="cartao cartao--projecao">
+        <div class="lista-atual" id="p-lista">
+          <div class="lista-atual__linha">
+            <label class="campo campo--culto">
+              <span class="campo__rotulo">Lista exibida</span>
+              <select id="p-culto"></select>
+            </label>
+            <label class="campo campo--data">
+              <span class="campo__rotulo">Data</span>
+              <input type="date" id="p-data">
+            </label>
+          </div>
+          <label class="campo" id="p-campo-evento" hidden>
+            <span class="campo__rotulo">Nome do evento <em>*</em></span>
+            <input type="text" id="p-evento" maxlength="60" list="p-eventos" autocomplete="off" placeholder="Ex.: Conferência de Jovens">
+          </label>
+          <datalist id="p-eventos"></datalist>
+          <p class="lista-atual__dica" id="p-dica"></p>
+        </div>
+        <button type="button" class="botao botao--copiar" id="copiar">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
+          <span id="copiar-texto">Copiar todos os nomes</span>
+        </button>
+        <label class="campo grupo-escolha" id="p-campo-grupo" hidden>
+          <span class="campo__rotulo">Qual recepção mostrar</span>
+          <select id="p-grupo"></select>
+        </label>
+        <p class="contagem" id="contador-projecao" aria-live="polite"></p>
+        <p class="vazio" id="vazio-projecao">Aguardando cadastros da recepção…</p>
+        <div class="nomes" id="lista-projecao" aria-live="polite"></div>
+        <button type="button" class="botao botao--zerar botao--zerar-fin" id="p-zerar-fin" hidden>
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>
+          Apagar nomes das recepções finalizadas
+        </button>
+        <button type="button" class="botao botao--zerar" id="p-zerar" hidden>
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+          Zerar lista inteira
+        </button>
+      </div>
+
+      <!-- Só aparece no computador da projeção: link que os celulares devem abrir -->
+      <div class="link-celulares" id="link-celulares" hidden>
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>
+        <span class="link-celulares__texto">Celulares da recepção abrem:</span>
+        <code id="link-celulares-url"></code>
+        <button type="button" class="botao" id="link-celulares-copiar">Copiar</button>
+        <a class="botao" href="/painel.html">Painel</a>
+        <a class="botao botao--primario" href="/operacao.html" title="Slides, aparência, vídeos e tela de projeção por cima de outros programas">Studio de Projeção NT</a>
+      </div>
+    </section>
+
+    <!-- ============================ AJUSTES (ADMINISTRADOR) ============================ -->
+    <section class="painel" id="painel-ajustes" role="tabpanel" aria-labelledby="aba-ajustes" hidden>
+
+      <!-- Ajustes só no computador da projeção -->
+      <div class="cartao" id="adm-so-pc" hidden>
+        <h2 class="cartao__titulo">Ajustes do administrador</h2>
+        <p class="cartao__sub">Por segurança, os ajustes só abrem no <b>computador da projeção</b>, pelo arquivo <code>AJUSTES-ADMINISTRADOR.bat</code>.</p>
+      </div>
+
+      <!-- Primeiro acesso: criar senha de administrador -->
+      <div class="cartao" id="adm-criar" hidden>
+        <h2 class="cartao__titulo">Criar senha de administrador</h2>
+        <p class="cartao__sub">Primeiro acesso. Esta senha protege os ajustes e deve ser diferente da senha da recepção.</p>
+        <form class="form" id="form-adm-criar" novalidate>
+          <label class="campo"><span class="campo__rotulo">Nova senha de administrador (mín. 6)</span>
+            <input type="password" id="adm-criar-senha" autocomplete="new-password" minlength="6" required></label>
+          <label class="campo"><span class="campo__rotulo">Repita a senha</span>
+            <input type="password" id="adm-criar-senha2" autocomplete="new-password" required></label>
+          <p class="erro" id="adm-criar-erro" role="alert"></p>
+          <button type="submit" class="botao botao--primario">Criar e entrar</button>
+        </form>
+      </div>
+      <div class="cartao" id="adm-criar-bloqueado" hidden>
+        <h2 class="cartao__titulo">Ajustes ainda não configurados</h2>
+        <p class="cartao__sub">Por segurança, a senha de administrador só pode ser criada no <b>computador da projeção</b>, abrindo <code id="end-ajustes-local">http://localhost:8080/#ajustes</code> nele.</p>
+      </div>
+
+      <!-- Login do administrador -->
+      <div class="cartao" id="adm-login" hidden>
+        <h2 class="cartao__titulo">Ajustes</h2>
+        <p class="cartao__sub">Área do administrador. Digite a senha de administrador.</p>
+        <form class="form" id="form-adm-login" novalidate>
+          <label class="campo"><span class="campo__rotulo">Senha de administrador</span>
+            <input type="password" id="adm-login-senha" autocomplete="current-password" required></label>
+          <p class="erro" id="adm-login-erro" role="alert"></p>
+          <button type="submit" class="botao botao--primario" id="adm-login-botao">Entrar</button>
+        </form>
+      </div>
+
+      <!-- Área do administrador -->
+      <div id="adm-area" class="ajustes" hidden>
+        <div class="cartao">
+          <div class="cartao__cabeca">
+            <h2 class="cartao__titulo">Geral</h2>
+            <button type="button" class="link" id="adm-sair">Sair dos ajustes</button>
+          </div>
+          <form class="form" id="form-geral" novalidate>
+            <label class="campo"><span class="campo__rotulo">Título exibido no topo</span>
+              <input type="text" id="cfg-titulo" maxlength="40" required></label>
+            <div class="linha linha--meio">
+              <label class="campo"><span class="campo__rotulo">Apagar cadastros após (dias)</span>
+                <input type="number" id="cfg-dias" inputmode="numeric" min="1" max="365" required></label>
+              <label class="campo"><span class="campo__rotulo">Adulto a partir de (anos)</span>
+                <input type="number" id="cfg-idade" inputmode="numeric" min="1" max="21" required></label>
+            </div>
+            <p class="dica">O prazo vale para todas as listas, contando do dia de cada cadastro. Fechar e abrir o sistema não apaga nada.</p>
+            <p class="erro" id="geral-erro" role="alert"></p>
+            <button type="submit" class="botao botao--primario">Salvar ajustes</button>
+          </form>
+        </div>
+
+        <div class="cartao">
+          <h2 class="cartao__titulo">Cultos</h2>
+          <p class="cartao__sub">A recepção e a projeção marcam sozinhas o culto pelo dia da semana e o horário do aparelho. Cada culto tem a sua lista de visitantes. A opção <b>Evento</b> sempre aparece e pede o nome do evento.</p>
+          <div class="cultos" id="cultos-lista"></div>
+          <p class="erro" id="cultos-erro" role="alert"></p>
+          <div class="acoes">
+            <button type="button" class="botao" id="btn-add-culto">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+              Adicionar culto
+            </button>
+            <button type="button" class="botao botao--primario" id="btn-salvar-cultos">Salvar cultos</button>
+          </div>
+        </div>
+
+        <div class="cartao">
+          <h2 class="cartao__titulo">Senha da recepção</h2>
+          <p class="cartao__sub" id="info-recepcao"></p>
+          <form class="form" id="form-senha-recepcao" novalidate>
+            <div class="linha linha--meio">
+              <label class="campo"><span class="campo__rotulo">Nova senha (mín. 4)</span>
+                <input type="password" id="rec-nova" autocomplete="new-password" required></label>
+              <label class="campo"><span class="campo__rotulo">Repita a senha</span>
+                <input type="password" id="rec-nova2" autocomplete="new-password" required></label>
+            </div>
+            <label class="marcar"><input type="checkbox" id="rec-desconectar" checked> Desconectar os celulares (vão pedir a nova senha)</label>
+            <p class="erro" id="rec-erro" role="alert"></p>
+            <div class="acoes">
+              <button type="submit" class="botao botao--primario">Trocar senha da recepção</button>
+              <button type="button" class="botao" id="btn-desconectar">Desconectar todos os celulares</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="cartao">
+          <h2 class="cartao__titulo">Senha de administrador</h2>
+          <form class="form" id="form-senha-adm" novalidate>
+            <label class="campo"><span class="campo__rotulo">Senha atual de administrador</span>
+              <input type="password" id="adm-atual" autocomplete="current-password" required></label>
+            <div class="linha linha--meio">
+              <label class="campo"><span class="campo__rotulo">Nova senha (mín. 6)</span>
+                <input type="password" id="adm-nova" autocomplete="new-password" required></label>
+              <label class="campo"><span class="campo__rotulo">Repita a senha</span>
+                <input type="password" id="adm-nova2" autocomplete="new-password" required></label>
+            </div>
+            <p class="erro" id="adm-senha-erro" role="alert"></p>
+            <button type="submit" class="botao botao--primario">Trocar senha de administrador</button>
+          </form>
+        </div>
+
+        <div class="cartao">
+          <h2 class="cartao__titulo">Cadastros</h2>
+          <p class="cartao__sub" id="info-cadastros"></p>
+          <div class="acoes">
+            <button type="button" class="botao" id="btn-exportar">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+              Baixar planilha (Excel/CSV)
+            </button>
+          </div>
+          <div class="perigo">
+            <h3>Apagar todos os cadastros agora</h3>
+            <p>Remove todos os visitantes da recepção e da projeção. Não dá para desfazer.</p>
+            <div class="perigo__linha">
+              <input type="text" id="apagar-confirmacao" placeholder="Digite APAGAR" autocomplete="off" autocapitalize="characters">
+              <button type="button" class="botao botao--perigo" id="btn-apagar-tudo">Apagar tudo</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="cartao">
+          <h2 class="cartao__titulo">Chat Studio ↔ Recepção</h2>
+          <p class="cartao__sub">As mensagens ficam 7 dias e somem sozinhas. Só o administrador pode apagar antes.</p>
+          <ul class="adm-chat" id="adm-chat"></ul>
+          <div class="acoes">
+            <button type="button" class="botao" id="adm-chat-atualizar">Atualizar</button>
+            <button type="button" class="botao botao--perigo" id="adm-chat-tudo">Apagar todas as mensagens</button>
+          </div>
+        </div>
+
+        <div class="cartao">
+          <h2 class="cartao__titulo">Endereço da recepção</h2>
+          <p class="cartao__sub">Abra este endereço nos celulares conectados ao mesmo Wi-Fi.</p>
+          <div class="endereco">
+            <code id="info-endereco"></code>
+            <button type="button" class="botao" id="btn-copiar-endereco">Copiar</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Confirmação de exclusão -->
+  <div class="modal" id="modal" hidden>
+    <div class="modal__caixa" role="alertdialog" aria-modal="true" aria-labelledby="modal-titulo" aria-describedby="modal-texto">
+      <h2 id="modal-titulo">Excluir cadastro?</h2>
+      <p id="modal-texto"></p>
+      <div class="modal__acoes">
+        <button type="button" class="botao" id="modal-cancelar">Cancelar</button>
+        <button type="button" class="botao botao--perigo" id="modal-confirmar">Excluir</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Relatório para copiar manualmente (quando o celular bloqueia a cópia automática) -->
+  <div class="modal" id="modal-relatorio" hidden>
+    <div class="modal__caixa modal__caixa--larga" role="dialog" aria-modal="true" aria-labelledby="relatorio-titulo">
+      <h2 id="relatorio-titulo">Relatório dos visitantes</h2>
+      <p>Este aparelho não deixou copiar sozinho. Toque no texto, escolha <b>Selecionar tudo</b> e depois <b>Copiar</b>.</p>
+      <textarea id="relatorio-texto" readonly rows="12"></textarea>
+      <div class="modal__acoes">
+        <button type="button" class="botao botao--primario" id="relatorio-fechar">Fechar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mensagens rápidas -->
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

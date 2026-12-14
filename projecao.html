@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="pt-BR" translate="no">
+<head>
+  <meta charset="UTF-8">
+  <meta name="google" content="notranslate">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <script>
+    // Antes de qualquer coisa: fora da camada (navegador/link), o fundo já nasce PRETO (sem pisca branco).
+    if (!/[?&]modo=camada\b/.test(location.search) && !/[?&]fundo=transparente\b/.test(location.search)) {
+      document.documentElement.style.background = '#000';
+    }
+  </script>
+  <title>Studio de Projeção NT</title>
+  <link rel="icon" href="assets/icons/projecao-64.png" type="image/png">
+  <link rel="stylesheet" href="css/palco.css">
+  <style>
+    /* Tela limpa: sem menus, botões, cursor ou barras. O fundo é transparente
+       na camada de projeção (os nomes ficam por cima de outros programas). */
+    html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; cursor: none; user-select: none; }
+    body.fundo-preto, html.fundo-preto { background: #000; }
+    .aviso, .dica {
+      position: fixed; left: 50%; bottom: 24px; translate: -50% 0; z-index: 5;
+      padding: 8px 16px; border-radius: 10px; background: #0e1526e6; border: 1px solid #2563eb;
+      color: #dbeafe; font: 600 15px system-ui, "Segoe UI", sans-serif;
+    }
+    .aviso { border-color: #f59e0b; color: #fde68a; }
+    #tela { position: fixed; inset: 0; }
+    body.janela-teste #tela { outline: 2px dashed #3b82f6; outline-offset: -2px; -webkit-app-region: drag; cursor: move; }
+    body.janela-teste::after {
+      content: "Janela de teste · arraste para mover"; position: fixed; left: 10px; top: 8px;
+      font: 600 13px system-ui, sans-serif; color: #bfdbfe; background: #0e1526cc; padding: 4px 10px; border-radius: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div id="tela"></div>
+  <div class="dica" id="dica" hidden>Duplo clique: tela cheia</div>
+  <div class="aviso" id="aviso" hidden></div>
+  <script type="module" src="js/tela/projecao.js"></script>
+</body>
+</html>

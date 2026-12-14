@@ -1,0 +1,11 @@
+﻿OPCIONAL - CONVERSOR DE VIDEOS (ffmpeg)
+
+Vídeos MP4 e WEBM tocam direto na projeção. Para usar outros formatos
+(MKV, AVI, WMV, MPG, FLV, alguns MOV), o sistema converte sozinho para MP4
+se encontrar o arquivo ffmpeg.exe NESTA pasta (ou instalado no Windows).
+
+Como colocar:
+ 1. Baixe o ffmpeg para Windows (versão "essentials"): https://www.gyan.dev/ffmpeg/builds/
+ 2. Abra o .zip baixado, entre na pasta "bin" e copie o arquivo ffmpeg.exe.
+ 3. Cole o ffmpeg.exe aqui, nesta pasta "ferramentas".
+ 4. Na Operação, aba "Fundo e vídeos", clique no botão de converter do vídeo.

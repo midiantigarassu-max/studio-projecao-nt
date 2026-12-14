@@ -1,0 +1,10 @@
+# Cloudflare Pages: link da recepção na internet (https://cadastrar-recepcao.pages.dev)
+# Arquivos do app: pasta "recepcao"   ·   API: pasta "functions"   ·   banco: D1 "recepcao-nt"
+name = "cadastrar-recepcao"
+pages_build_output_dir = "recepcao"
+compatibility_date = "2026-11-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "recepcao-nt"
+database_id = "793af0d6-7215-4949-9ea9-2593d9463a7f"

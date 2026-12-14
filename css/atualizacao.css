@@ -1,0 +1,36 @@
+/* Faixa "Nova versão" (Painel e Studio) e cartão "Aplicativo e atualizações" */
+.app-faixa {
+  position: sticky; top: 0; z-index: 900;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+  padding: 8px 14px; font-size: 14px; color: #e8eefc;
+  background: linear-gradient(90deg, #1d4ed8, #1e3a8a); border-bottom: 1px solid #60a5fa55;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .35);
+}
+.app-faixa[hidden] { display: none; }
+.app-faixa[data-estado="reiniciando"] { background: linear-gradient(90deg, #15803d, #166534); }
+.app-faixa__ico { font-size: 16px; }
+.app-faixa__texto { flex: 1 1 260px; font-weight: 600; }
+.app-faixa__barra { flex: 0 1 220px; height: 10px; accent-color: #22c55e; }
+.app-faixa__dica { opacity: .8; font-size: 13px; }
+.app-faixa__notas summary { cursor: pointer; text-decoration: underline; }
+.app-faixa__notas pre {
+  position: absolute; left: 14px; right: 14px; margin-top: 8px; max-height: 40vh; overflow: auto;
+  white-space: pre-wrap; font: 13px/1.5 inherit; padding: 12px; border-radius: 12px;
+  background: #0e1526; border: 1px solid #243457; box-shadow: 0 12px 30px rgba(0, 0, 0, .5);
+}
+.app-faixa__btn {
+  font: inherit; font-weight: 700; cursor: pointer; padding: 6px 14px; border-radius: 10px;
+  border: 0; background: #22c55e; color: #052e16;
+}
+.app-faixa__btn:hover { filter: brightness(1.08); }
+.app-faixa__btn:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+
+.app-cartao__linha { display: flex; align-items: center; gap: 10px; }
+.app-cartao__modo { font-size: 12px; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--bd2, #243457); color: var(--mu, #8da0c4); }
+.app-cartao__sub { margin: 6px 0 0; color: var(--mu, #8da0c4); font-size: 13px; overflow-wrap: anywhere; }
+.app-cartao__sub code { color: var(--tx, #e8eefc); }
+.app-cartao__acoes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.app-cartao__auto { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 14px; cursor: pointer; }
+.app-cartao__auto input { width: 18px; height: 18px; accent-color: #22c55e; }
+.app-cartao__acoes .botao { padding: 8px 12px; font-size: 14px; }
+.app-cartao__acoes .botao--primario { background: var(--pr, #2563eb); border-color: var(--pr, #2563eb); color: #fff; }

@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="pt-BR" translate="no">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1a3a">
+  <meta name="color-scheme" content="dark">
+  <meta name="google" content="notranslate">
+  <meta name="referrer" content="no-referrer">
+  <title>Recepção de visitantes · Novo Tempo Igarassu</title>
+  <link rel="icon" href="icone-192.png">
+  <link rel="apple-touch-icon" href="icone-192.png">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<!-- 1. Entrada (link da internet) -->
+<main class="tela tela--pad" id="v-entrada" hidden>
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+    <img class="logo" src="logo.png" alt="Igreja Novo Tempo Igarassu">
+    <span class="pilula" data-cor="azul" id="e-pilula">Conectando…</span>
+  </div>
+  <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">
+    <h1 class="titulo">Recepção de visitantes</h1>
+    <p class="sub">Cadastre quem chegou hoje. Os nomes vão para a tela de projeção.</p>
+  </div>
+  <div class="aviso-pc" id="e-aviso" data-cor="ambar" role="status">
+    <i aria-hidden="true"></i>
+    <div><b id="e-aviso-titulo">Procurando o computador da projeção…</b><span id="e-aviso-texto"></span></div>
+  </div>
+  <button type="button" class="btn btn--grande btn--azul" id="e-entrar">
+    Entrar na recepção
+    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+  </button>
+  <div style="display:flex;flex-direction:column;gap:10px">
+    <span class="rotulo">Como os nomes chegam</span>
+    <div class="cartao caminhos">
+      <div class="caminho">
+        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#93c5fd" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a4.5 4.5 0 0 1-.5-9 6 6 0 0 1 11.6 1.5A3.75 3.75 0 0 1 17.5 18z"/></svg>
+        <div><b>Nuvem</b><span>Wi-Fi ou dados móveis · chega ao PC em segundos</span></div>
+        <span class="selo">Principal</span>
+      </div>
+      <div class="caminho">
+        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#93c5fd" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1"/></svg>
+        <div><b>Rede da igreja (Wi-Fi)</b><span>Reserva para quando faltar internet</span></div>
+        <span class="selo selo--cinza" id="e-rede">—</span>
+      </div>
+    </div>
+    <p class="sub" style="font-size:12px">Sem internet? Pode cadastrar mesmo assim: o celular guarda e envia quando voltar.</p>
+  </div>
+  <div class="espaco"></div>
+  <button type="button" class="btn" id="e-compartilhar">
+    <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></svg>
+    Enviar este link para a equipe
+  </button>
+</main>
+
+<!-- 2. Senha -->
+<main class="tela tela--pad" id="v-senha" hidden>
+  <button type="button" class="icone-btn" id="s-voltar" aria-label="Voltar">
+    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 18l-6-6 6-6"/></svg>
+  </button>
+  <div style="display:flex;flex-direction:column;align-items:center;gap:14px;margin-top:24px;text-align:center">
+    <div style="width:72px;height:72px;border-radius:22px;background:var(--azul-fundo);display:flex;align-items:center;justify-content:center">
+      <svg aria-hidden="true" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#93c5fd" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+    </div>
+    <h1 class="titulo" style="font-size:26px">Senha da recepção</h1>
+    <p class="sub" style="max-width:300px">Peça ao responsável pela multimídia. Este celular fica lembrado.</p>
+  </div>
+  <form class="form" id="s-form" novalidate>
+    <label class="campo"><span style="font-size:14px;font-weight:600;color:#c7d3ea">Senha</span>
+      <input class="entrada" id="s-senha" type="password" autocomplete="current-password" required></label>
+    <p class="erro" id="s-erro" role="alert"></p>
+    <button type="submit" class="btn btn--grande btn--azul" id="s-entrar">Entrar</button>
+  </form>
+  <div class="espaco"></div>
+  <p class="sub" style="text-align:center;font-size:13px" id="s-modo"></p>
+</main>
+
+<!-- 3. App -->
+<div class="tela" id="v-app" hidden>
+  <header class="topo">
+    <img class="logo" src="logo.png" alt="Novo Tempo Igarassu">
+    <div class="espaco"></div>
+    <span class="pilula" id="a-pilula" data-cor="azul" role="status" aria-live="polite">…</span>
+    <button type="button" class="icone-btn" id="a-menu" aria-label="Mais opções" aria-haspopup="dialog">
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>
+    </button>
+  </header>
+
+  <!-- Cadastro -->
+  <section class="conteudo" id="aba-cadastro" aria-label="Cadastro">
+    <div class="cartao barra-lista" id="c-travada" hidden>
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#93c5fd" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>
+      <div><b id="c-lista-nome"></b><span id="c-lista-det"></span></div>
+      <button type="button" class="icone-btn" id="c-trocar" aria-label="Trocar culto ou data">
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
+      </button>
+    </div>
+    <div class="cartao escolher" id="c-escolher" hidden>
+      <b style="font-size:15px">Qual culto?</b>
+      <div class="chips" id="c-cultos" role="group" aria-label="Cultos"></div>
+      <div class="linha2">
+        <label class="campo" style="gap:4px;font-size:12px;color:var(--mudo)">Data
+          <input class="entrada entrada--p" type="date" id="c-data"></label>
+        <label class="campo" style="gap:4px;font-size:12px;color:var(--mudo)" id="c-evento-campo" hidden>Nome do evento
+          <input class="entrada entrada--p" id="c-evento" maxlength="60" placeholder="Ex.: Conferência"></label>
+      </div>
+      <p class="erro" id="c-escolher-erro" role="alert"></p>
+      <button type="button" class="btn btn--azul" id="c-confirmar">Começar a cadastrar</button>
+    </div>
+
+    <form class="form" id="c-form" novalidate autocomplete="off">
+      <label class="rotulo" for="c-nome">Nome do visitante</label>
+      <input class="entrada nome" id="c-nome" maxlength="120" placeholder="Ex.: Maria da Silva" autocapitalize="words" enterkeyhint="send">
+      <div class="linha2" style="flex:none">
+        <div class="segmento" role="group" aria-label="Classificação">
+          <button type="button" id="c-adulto" aria-pressed="true">Adulto</button>
+          <button type="button" id="c-crianca" aria-pressed="false">Criança</button>
+        </div>
+        <button type="button" class="btn" id="c-mais" aria-expanded="false" aria-controls="c-detalhes" style="flex:none">+ Detalhes</button>
+      </div>
+      <div class="cartao detalhes" id="c-detalhes" hidden>
+        <div class="linha2">
+          <label style="flex:0 0 90px">Idade <input class="entrada entrada--p" id="c-idade" inputmode="numeric" maxlength="3" placeholder="—"></label>
+          <label>Telefone <input class="entrada entrada--p" id="c-telefone" type="tel" maxlength="15" placeholder="(81) 98765-4321"></label>
+        </div>
+        <label class="marcar"><input type="checkbox" id="c-anonimo"> Anônimo <span style="color:var(--mudo)">(não aparece na projeção)</span></label>
+      </div>
+      <p class="erro" id="c-erro" role="alert"></p>
+      <button type="submit" class="btn btn--grande btn--azul" id="c-cadastrar">
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        Cadastrar
+      </button>
+    </form>
+
+    <div class="cabeca"><span class="rotulo">Agora há pouco</span><button type="button" class="link" id="c-ver-todos">Ver todos</button></div>
+    <ul class="cartao lista" id="c-recentes"></ul>
+  </section>
+
+  <!-- Visitantes -->
+  <section class="conteudo" id="aba-visitantes" aria-label="Visitantes" hidden>
+    <div style="display:flex;flex-direction:column;gap:4px">
+      <div style="display:flex;align-items:center;gap:10px">
+        <h1 style="margin:0;font-size:24px;flex:1">Visitantes</h1>
+        <span class="pilula" id="v-situacao" data-cor="ambar">Servindo</span>
+      </div>
+      <span class="sub" style="font-size:14px" id="v-lista"></span>
+    </div>
+    <div class="numeros">
+      <div class="cartao"><b id="v-total">0</b><span>visitantes</span></div>
+      <div class="cartao"><b id="v-criancas">0</b><span>crianças</span></div>
+      <div class="cartao"><b id="v-anonimos">0</b><span>anônimos</span></div>
+    </div>
+    <div class="linha2">
+      <button type="button" class="btn" id="v-copiar">
+        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>Copiar nomes</button>
+      <button type="button" class="btn" id="v-relatorio">
+        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></svg>Enviar relatório</button>
+    </div>
+    <ul class="cartao lista" id="v-itens"></ul>
+    <button type="button" class="btn btn--finalizar" id="v-finalizar">
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5 10 17l9-10"/></svg>
+      Marcar como finalizado</button>
+    <div class="finalizada" id="v-finalizada" hidden>
+      <b id="v-finalizada-titulo">Recepção finalizada</b>
+      <span>A lista continua no PC. Começar uma lista nova para o próximo culto?</span>
+      <div class="linha2">
+        <button type="button" class="btn btn--fantasma" id="v-reabrir" style="border-color:var(--verde-borda);color:var(--verde-texto)">Reabrir</button>
+        <button type="button" class="btn btn--verde" id="v-nova">Lista nova</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Chat -->
+  <section class="conteudo" id="aba-chat" aria-label="Chat com o Studio" hidden style="padding-bottom:calc(170px + env(safe-area-inset-bottom))">
+    <p class="sub" style="font-size:13px;text-align:center">Conversa com o Studio de Projeção · fica 7 dias</p>
+    <div class="chat" id="ch-lista" aria-live="polite"></div>
+    <form class="escrever" id="ch-form">
+      <label class="sr" for="ch-texto">Mensagem</label>
+      <input class="entrada entrada--p" id="ch-texto" maxlength="1000" placeholder="Mensagem para o Studio" autocomplete="off" enterkeyhint="send">
+      <button type="submit" class="icone-btn" aria-label="Enviar" style="background:var(--azul);border-color:var(--azul);color:#fff;width:48px;height:48px">
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></svg>
+      </button>
+    </form>
+  </section>
+
+  <nav class="abas" aria-label="Seções">
+    <button type="button" class="aba" data-aba="cadastro" aria-current="page">
+      <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M19 8v6M16 11h6"/></svg>Cadastro</button>
+    <button type="button" class="aba" data-aba="visitantes">
+      <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>Visitantes
+      <span class="num" id="n-visitantes" hidden>0</span></button>
+    <button type="button" class="aba" data-aba="chat">
+      <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>Chat
+      <span class="num num--alerta" id="n-chat" hidden>0</span></button>
+  </nav>
+</div>
+
+<!-- Avisos e folhas -->
+<div class="aviso" id="aviso" role="status" aria-live="polite" hidden><span id="aviso-texto"></span><button type="button" id="aviso-acao" hidden></button></div>
+
+<div class="folha" id="f-menu" hidden>
+  <div class="folha__caixa" role="dialog" aria-modal="true" aria-labelledby="f-menu-titulo">
+    <h2 id="f-menu-titulo">Opções</h2>
+    <p id="f-menu-info"></p>
+    <button type="button" class="btn" id="f-renomear">Nome deste celular: <b id="f-aparelho"></b></button>
+    <a class="btn" id="f-rede" hidden>Abrir pela rede da igreja (Wi-Fi)</a>
+    <a class="btn" id="f-nuvem" hidden href="https://cadastrar-recepcao.pages.dev/">Abrir pela internet (nuvem)</a>
+    <button type="button" class="btn" id="f-sair">Sair deste celular</button>
+    <button type="button" class="btn btn--fantasma" id="f-fechar">Fechar</button>
+  </div>
+</div>
+
+<div class="folha" id="f-confirmar" hidden>
+  <div class="folha__caixa" role="alertdialog" aria-modal="true" aria-labelledby="f-conf-titulo" aria-describedby="f-conf-texto">
+    <h2 id="f-conf-titulo"></h2>
+    <p id="f-conf-texto"></p>
+    <div class="linha2" style="margin-top:6px">
+      <button type="button" class="btn" id="f-conf-nao">Cancelar</button>
+      <button type="button" class="btn btn--azul" id="f-conf-sim">Confirmar</button>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,92 @@
+# Monta o StudioProjecaoNT.exe no Windows e publica como "Release" no GitHub.
+# Como publicar uma versão nova:  git tag v2.0.1 && git push origin v2.0.1
+# O app instalado no PC encontra a versão nova sozinho (botão "Atualizar" ou automático).
+name: Montar app Windows
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # só para criar a Release com o .exe
+
+concurrency:
+  group: build-exe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-build.txt
+
+      - name: Versão a partir da tag
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          if ($tag -notmatch '^v\d+\.\d+\.\d+$') { $tag = "v0.0.0-teste" }
+          $versao = $tag.TrimStart('v')
+          "# Versão do aplicativo (preenchida pelo GitHub Actions a partir da tag).`nVERSAO = `"$versao`"" | Out-File -Encoding utf8 nucleo/versao.py
+          Get-Content nucleo/versao.py
+
+      - name: Instalar ferramentas de montagem
+        run: python -m pip install -r requirements-build.txt
+
+      - name: Conferir o código (sintaxe)
+        run: python -m compileall -q servidor.py app.py qrcodigo.py nucleo
+
+      - name: Montar o .exe
+        run: pyinstaller StudioProjecaoNT.spec --noconfirm --clean
+
+      - name: Teste rápido (liga, responde, desliga)
+        shell: pwsh
+        run: |
+          $dados = Join-Path $env:RUNNER_TEMP "dados-teste"
+          $p = Start-Process -FilePath "dist\StudioProjecaoNT.exe" -ArgumentList "--sem-navegador","--pasta",$dados -PassThru
+          $ok = $false
+          for ($i = 0; $i -lt 40; $i++) {
+            Start-Sleep -Seconds 1
+            try {
+              $s = Invoke-RestMethod -Uri "http://127.0.0.1:8080/api/status" -TimeoutSec 2
+              if ($s.ok) { $ok = $true; "Respondeu: versão $($s.versao)"; break }
+            } catch {}
+          }
+          $pagina = (Invoke-WebRequest -Uri "http://127.0.0.1:8080/operacao.html" -UseBasicParsing).StatusCode
+          "operacao.html: $pagina"
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          if (-not $ok -or $pagina -ne 200) {
+            Get-Content (Join-Path $dados "dados\registro.log") -ErrorAction SilentlyContinue
+            throw "O app não respondeu."
+          }
+          if (-not (Test-Path (Join-Path $dados "dados\visitantes.db"))) { throw "Não criou a pasta de dados." }
+
+      - name: SHA-256 (conferência usada pelo atualizador)
+        shell: pwsh
+        run: |
+          $h = (Get-FileHash dist\StudioProjecaoNT.exe -Algorithm SHA256).Hash.ToLower()
+          "$h  StudioProjecaoNT.exe" | Out-File -Encoding ascii -NoNewline dist\StudioProjecaoNT.exe.sha256
+          Get-Content dist\StudioProjecaoNT.exe.sha256
+
+      - name: Guardar o .exe (também em execuções manuais)
+        uses: actions/upload-artifact@v4
+        with:
+          name: StudioProjecaoNT
+          path: dist/StudioProjecaoNT.exe*
+
+      - name: Publicar a Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/StudioProjecaoNT.exe
+            dist/StudioProjecaoNT.exe.sha256
+          generate_release_notes: true
+          make_latest: true
