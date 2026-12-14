@@ -1,12 +1,16 @@
 # Monta o StudioProjecaoNT.exe no Windows e publica como "Release" no GitHub.
-# Como publicar uma versão nova:  git tag v2.0.1 && git push origin v2.0.1
-#   (ou: GitHub › Releases › Draft a new release › tag v2.0.1 › Publish)
+# Como publicar uma versão nova (qualquer um dos jeitos):
+#   • trocar o número em nucleo/versao.py e enviar para a main  → cria a tag/Release v<número> sozinho
+#   • git tag v2.0.1 && git push origin v2.0.1
+#   • GitHub › Releases › Draft a new release › tag v2.0.1 › Publish
 # O app instalado no PC encontra a versão nova sozinho (botão "Atualizar" ou automático).
 name: Montar app Windows
 
 on:
   push:
     tags: ["v*"]
+    branches: [main]
+    paths: ["nucleo/versao.py", ".github/workflows/build-exe.yml"]
   release:
     types: [published]   # versão criada pela página Releases (ou pela API) também monta o .exe
   workflow_dispatch:
@@ -24,6 +28,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-python@v5
         with:
@@ -31,11 +37,22 @@ jobs:
           cache: pip
           cache-dependency-path: requirements-build.txt
 
-      - name: Versão a partir da tag
+      - name: Versão (da tag, ou de nucleo/versao.py quando veio da main)
+        id: versao
         shell: pwsh
         run: |
           $tag = "${{ github.ref_name }}"
-          if ($tag -notmatch '^v\d+\.\d+\.\d+$') { $tag = "v0.0.0-teste" }
+          $publicar = "${{ github.ref_type }}" -eq "tag"
+          if ("${{ github.ref_type }}" -eq "branch") {
+            $numero = (Select-String -Path nucleo/versao.py -Pattern 'VERSAO = "([^"]+)"').Matches[0].Groups[1].Value
+            $tag = "v$numero"
+            $existe = git tag --list $tag
+            $publicar = -not $existe
+            if ($existe) { "A versão $tag já foi publicada: só monta para teste." }
+          }
+          if ($tag -notmatch '^v\d+\.\d+\.\d+$') { $tag = "v0.0.0-teste"; $publicar = $false }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "publicar=$($publicar.ToString().ToLower())" >> $env:GITHUB_OUTPUT
           $versao = $tag.TrimStart('v')
           "# Versão do aplicativo (preenchida pelo GitHub Actions a partir da tag).`nVERSAO = `"$versao`"" | Out-File -Encoding utf8 nucleo/versao.py
           Get-Content nucleo/versao.py
@@ -85,9 +102,12 @@ jobs:
           path: dist/StudioProjecaoNT.exe*
 
       - name: Publicar a Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: steps.versao.outputs.publicar == 'true'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.versao.outputs.tag }}
+          name: Studio de Projeção NT ${{ steps.versao.outputs.tag }}
+          target_commitish: ${{ github.sha }}
           files: |
             dist/StudioProjecaoNT.exe
             dist/StudioProjecaoNT.exe.sha256
