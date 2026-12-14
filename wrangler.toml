@@ -1,10 +1,19 @@
-# Cloudflare Pages: link da recepção na internet (https://cadastrar-recepcao.pages.dev)
-# Arquivos do app: pasta "recepcao"   ·   API: pasta "functions"   ·   banco: D1 "recepcao-nt"
+# Cloudflare Worker: link da recepção na internet (https://cadastrar-recepcao.midiant-igarassu.workers.dev)
+# Arquivos do app: pasta "recepcao"  ·  API: worker.js → functions/api/[[rota]].js  ·  banco: D1 "recepcao-nt"
+# O Cloudflare monta e publica sozinho a cada envio para a branch main (Workers Builds).
 name = "cadastrar-recepcao"
-pages_build_output_dir = "recepcao"
+main = "worker.js"
 compatibility_date = "2026-11-01"
+
+[assets]
+directory = "./recepcao"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
 
 [[d1_databases]]
 binding = "DB"
 database_name = "recepcao-nt"
 database_id = "793af0d6-7215-4949-9ea9-2593d9463a7f"
+
+[observability]
+enabled = true

@@ -1,6 +1,6 @@
 // =====================================================================
 //  nuvem-painel.js — cartão "Celulares pela internet (nuvem)" no Painel do PC.
-//  Mostra se o PC está sincronizando com cadastrar-recepcao.pages.dev e cuida da chave
+//  Mostra se o PC está sincronizando com cadastrar-recepcao.midiant-igarassu.workers.dev e cuida da chave
 //  (gerar uma vez, copiar para o Cloudflare como secret CHAVE_PC, ou colar uma existente).
 // =====================================================================
 
@@ -50,8 +50,7 @@ function render() {
       el('code', {}, chaveNova),
       el('ol', {},
         el('li', {}, 'Copie a chave.'),
-        el('li', {}, 'No Cloudflare: Workers e Pages › cadastrar-recepcao › Settings › Variables and Secrets › Add › tipo Secret, nome CHAVE_PC, cole a chave e salve.'),
-        el('li', {}, 'Em Deployments, clique em "Retry deployment" no mais recente (para a chave valer).')),
+        el('li', {}, 'No Cloudflare: Workers e Pages › cadastrar-recepcao › Settings › Variables and Secrets › Add › tipo Secret, nome CHAVE_PC, cole a chave e toque em Deploy.')),
       el('div', { class: 'nv-acoes' },
         el('button', { type: 'button', class: 'botao', onclick: copiarChave }, 'Copiar chave'),
         el('button', { type: 'button', class: 'botao', onclick: () => { chaveNova = ''; render(); } }, 'Já coloquei no Cloudflare'))) : null,

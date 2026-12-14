@@ -57,7 +57,7 @@ O app baixa, confere o arquivo (SHA-256), troca o .exe e reinicia em ~10 s. Para
 
 ## 0.1 NOVO: link da recepção pela internet (nuvem)
 
-**Link para a equipe:** `https://cadastrar-recepcao.pages.dev` — funciona no Wi-Fi ou nos dados móveis.
+**Link para a equipe:** `https://cadastrar-recepcao.midiant-igarassu.workers.dev` — funciona no Wi-Fi ou nos dados móveis.
 
 - Os nomes vão para a **nuvem** (Cloudflare) e o PC busca a cada 5 segundos → slides e Studio.
 - PC **desligado**? Pode cadastrar: fica guardado na nuvem e entra sozinho quando o programa abrir
@@ -68,12 +68,11 @@ O app baixa, confere o arquivo (SHA-256), troca o .exe e reinicia em ~10 s. Para
 - A nuvem apaga o que o PC já recebeu; tudo some em 7 dias.
 
 **Ligar (uma vez), no Cloudflare da multimídia:**
-1. *Workers e Pages › Create › Pages › Connect to Git* › repositório `studio-projecao-nt`.
-   Nome do projeto: **cadastrar-recepcao** · Build command: *(vazio)* · Build output directory: **recepcao** › *Save and Deploy*.
-   (O banco D1 `recepcao-nt` já está ligado pelo arquivo `wrangler.toml`.)
+1. O Worker **cadastrar-recepcao** já está ligado ao repositório `studio-projecao-nt` (Workers Builds):
+   cada envio para a `main` publica o site sozinho. O banco D1 `recepcao-nt` vem do `wrangler.toml`.
 2. No **Painel do PC** › *Celulares pela internet* › **Gerar chave** › copiar.
-3. No Cloudflare: projeto › *Settings › Variables and Secrets* › *Add* › tipo **Secret**, nome **CHAVE_PC**, cole a chave ›
-   salve › *Deployments* › *Retry deployment*.
+3. No Cloudflare: *Workers e Pages* › **cadastrar-recepcao** › *Settings* › *Variables and Secrets* › *Add* ›
+   tipo **Secret**, nome **CHAVE_PC**, cole a chave › *Deploy* (vale na hora).
 4. Em poucos segundos o Painel mostra **Conectado**. Pronto.
 
 ---

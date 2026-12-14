@@ -1,6 +1,6 @@
 // =====================================================================
 //  API da nuvem — Cloudflare Pages Functions + D1
-//  Site: https://cadastrar-recepcao.pages.dev  (os arquivos do app estão em /recepcao)
+//  Site: https://cadastrar-recepcao.midiant-igarassu.workers.dev  (os arquivos do app estão em /recepcao)
 //
 //  Celulares  → /api/estado, /api/login, /api/visitantes, /api/chat …  (sessão com senha da recepção)
 //  PC (Studio) → /api/pc/sincronizar  (chave secreta CHAVE_PC, só no Cloudflare e no PC)
@@ -289,7 +289,7 @@ async function enviarChat({ request, db, pc }) {
 // ----------------------------- rota do PC -----------------------------
 
 async function sincronizarPc({ request, db, env, pc }) {
-  if (!env.CHAVE_PC || env.CHAVE_PC.length < 32) throw new Erro(503, 'Falta o secret CHAVE_PC no Cloudflare (Pages › Settings › Variables).');
+  if (!env.CHAVE_PC || env.CHAVE_PC.length < 32) throw new Erro(503, 'Falta o secret CHAVE_PC no Cloudflare (Worker cadastrar-recepcao › Settings › Variables and Secrets).');
   const m = /^Bearer (.+)$/.exec(request.headers.get('Authorization') || '');
   if (!m || !(await iguais(m[1], env.CHAVE_PC))) {
     await new Promise((r) => setTimeout(r, 400));

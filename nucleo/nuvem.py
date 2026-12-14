@@ -2,7 +2,7 @@
 nuvem.py — liga o PC da projeção ao link da recepção na internet (Cloudflare Pages + D1).
 
 Caminho dos nomes (nuvem primeiro):
-  celular (cadastrar-recepcao.pages.dev) → nuvem → este PC busca a cada 5 s → slides/Studio
+  celular (cadastrar-recepcao.midiant-igarassu.workers.dev) → nuvem → este PC busca a cada 5 s → slides/Studio
 
 A cada sincronização (uma ida e volta só):
   PC → nuvem : "estou ligado" (nome, IP), título, cultos, a senha da recepção (só um verificador
@@ -30,7 +30,7 @@ import urllib.error
 import urllib.request
 from datetime import date, datetime, timedelta, timezone
 
-ENDERECO_PADRAO = "https://cadastrar-recepcao.pages.dev"
+ENDERECO_PADRAO = "https://cadastrar-recepcao.midiant-igarassu.workers.dev"
 INTERVALO = 5          # segundos entre sincronizações
 INTERVALO_RAPIDO = 1   # logo depois de receber algo (para confirmar e mandar a lista atualizada)
 
