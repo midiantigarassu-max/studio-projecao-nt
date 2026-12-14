@@ -1606,7 +1606,7 @@ def r_nuvem_salvar(h):
         end = str(dados.get("endereco") or "").strip().rstrip("/")
         local = end.startswith(("http://127.0.0.1", "http://localhost"))
         if end and not (re.fullmatch(r"https://[A-Za-z0-9.-]+(:\d+)?", end) or local):
-            raise ErroPedido(HTTPStatus.BAD_REQUEST, "Endereço inválido. Ex.: https://cadastrar-recepcao.midiant-igarassu.workers.dev")
+            raise ErroPedido(HTTPStatus.BAD_REQUEST, "Endereço inválido. Ex.: https://cadastrar-recepcao.pages.dev")
         gravar_cfg("nuvem_endereco", end or None)
     if "chave" in dados:
         chave = str(dados.get("chave") or "").strip()

@@ -1,4 +1,4 @@
-# Cloudflare Worker: link da recepção na internet (https://cadastrar-recepcao.midiant-igarassu.workers.dev)
+# Cloudflare Worker: link da recepção na internet (https://cadastrar-recepcao.pages.dev)
 # Arquivos do app: pasta "recepcao"  ·  API: worker.js → functions/api/[[rota]].js  ·  banco: D1 "recepcao-nt"
 # O Cloudflare monta e publica sozinho a cada envio para a branch main (Workers Builds).
 name = "cadastrar-recepcao"

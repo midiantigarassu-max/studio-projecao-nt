@@ -1,6 +1,6 @@
 // =====================================================================
 //  API da nuvem — Cloudflare Pages Functions + D1
-//  Site: https://cadastrar-recepcao.midiant-igarassu.workers.dev  (os arquivos do app estão em /recepcao)
+//  Site: https://cadastrar-recepcao.pages.dev  (os arquivos do app estão em /recepcao)
 //
 //  Celulares  → /api/estado, /api/login, /api/visitantes, /api/chat …  (sessão com senha da recepção)
 //  PC (Studio) → /api/pc/sincronizar  (chave secreta CHAVE_PC, só no Cloudflare e no PC)

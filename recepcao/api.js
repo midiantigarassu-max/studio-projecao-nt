@@ -1,5 +1,5 @@
 // =====================================================================
-//  api.js — fala com a NUVEM (cadastrar-recepcao.midiant-igarassu.workers.dev) ou com o PC (rede da igreja).
+//  api.js — fala com a NUVEM (cadastrar-recepcao.pages.dev) ou com o PC (rede da igreja).
 //  Os dois lados têm a mesma "cara" para o app. Sem internet/sem PC, os cadastros
 //  ficam numa fila neste celular e são enviados sozinhos quando a conexão voltar.
 // =====================================================================
