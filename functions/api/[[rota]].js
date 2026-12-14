@@ -289,9 +289,10 @@ async function enviarChat({ request, db, pc }) {
 // ----------------------------- rota do PC -----------------------------
 
 async function sincronizarPc({ request, db, env, pc }) {
-  if (!env.CHAVE_PC || env.CHAVE_PC.length < 32) throw new Erro(503, 'Falta o secret CHAVE_PC no Cloudflare (Worker cadastrar-recepcao › Settings › Variables and Secrets).');
+  const chavePc = String(env.CHAVE_PC || '').trim(); // colar no painel às vezes traz espaço/quebra de linha
+  if (chavePc.length < 32) throw new Erro(503, 'Falta o secret CHAVE_PC no Cloudflare (Worker cadastrar-recepcao › Settings › Variables and Secrets).');
   const m = /^Bearer (.+)$/.exec(request.headers.get('Authorization') || '');
-  if (!m || !(await iguais(m[1], env.CHAVE_PC))) {
+  if (!m || !(await iguais(m[1].trim(), chavePc))) {
     await new Promise((r) => setTimeout(r, 400));
     throw new Erro(401, 'Chave do PC incorreta. Gere/cole a mesma chave no Painel do PC e no Cloudflare.');
   }
