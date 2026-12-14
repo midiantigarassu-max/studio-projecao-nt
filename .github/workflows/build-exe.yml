@@ -1,11 +1,14 @@
 # Monta o StudioProjecaoNT.exe no Windows e publica como "Release" no GitHub.
 # Como publicar uma versão nova:  git tag v2.0.1 && git push origin v2.0.1
+#   (ou: GitHub › Releases › Draft a new release › tag v2.0.1 › Publish)
 # O app instalado no PC encontra a versão nova sozinho (botão "Atualizar" ou automático).
 name: Montar app Windows
 
 on:
   push:
     tags: ["v*"]
+  release:
+    types: [published]   # versão criada pela página Releases (ou pela API) também monta o .exe
   workflow_dispatch:
 
 permissions:
