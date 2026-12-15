@@ -11,6 +11,7 @@
   <link rel="icon" href="icone-192.png">
   <link rel="apple-touch-icon" href="icone-192.png">
   <link rel="stylesheet" href="app.css">
+  <script src="senha-numerica.js"></script>
 </head>
 <body>
 
@@ -69,7 +70,7 @@
   </div>
   <form class="form" id="s-form" novalidate>
     <label class="campo"><span style="font-size:14px;font-weight:600;color:#c7d3ea">Senha</span>
-      <input class="entrada" id="s-senha" type="password" autocomplete="current-password" required></label>
+      <input class="entrada" id="s-senha" type="password" data-senha="recepcao" autocomplete="current-password" required></label>
     <p class="erro" id="s-erro" role="alert"></p>
     <button type="submit" class="btn btn--grande btn--azul" id="s-entrar">Entrar</button>
   </form>

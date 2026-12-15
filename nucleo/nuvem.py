@@ -108,7 +108,8 @@ def verificador_senha():
         _, sal, h = guardada.split("$")
     except ValueError:
         return None
-    return {"sal": sal, "iteracoes": 200_000, "verif": hashlib.sha256(h.encode("ascii")).hexdigest()}
+    return {"sal": sal, "iteracoes": 200_000, "verif": hashlib.sha256(h.encode("ascii")).hexdigest(),
+            "numerica": S.senha_numerica("recepcao")}
 
 
 def listas_recentes():

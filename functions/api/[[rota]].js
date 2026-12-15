@@ -142,6 +142,7 @@ async function estado({ request, db, pc }) {
     pcConfigurado: Boolean(pc?.visto),
     senhaDefinida: Boolean(pc?.senha?.verif),
     sal: pc?.senha?.sal || null,
+    senhaNumerica: pc?.senha ? pc.senha.numerica !== false : true,
     iteracoes: pc?.senha?.iteracoes || 200000,
     sessao: Boolean(s),
     // IP/nome do PC só para quem já entrou com a senha
@@ -319,7 +320,7 @@ async function sincronizarPc({ request, db, env, pc }) {
       idadeCrianca: Number(d.config?.idadeCrianca) || 18,
     },
     senha: d.senha && /^[0-9a-f]{64}$/.test(d.senha.verif || '') && /^[0-9a-f]{8,64}$/.test(d.senha.sal || '')
-      ? { sal: d.senha.sal, verif: d.senha.verif, iteracoes: Number(d.senha.iteracoes) || 200000 } : null,
+      ? { sal: d.senha.sal, verif: d.senha.verif, iteracoes: Number(d.senha.iteracoes) || 200000, numerica: d.senha.numerica !== false } : null,
     finalizadas: d.finalizadas && typeof d.finalizadas === 'object' ? d.finalizadas : {},
   };
   lote.push(gravarConfig(db, 'pc', novoPc));

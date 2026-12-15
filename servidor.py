@@ -303,6 +303,42 @@ def confere_senha(senha, guardado):
 # Primeira vez: a senha da recepção pode vir do config.ini; depois é trocada nos Ajustes.
 if ler_cfg("senha_recepcao") is None and SENHA_INICIAL_RECEPCAO:
     gravar_cfg("senha_recepcao", gerar_hash(SENHA_INICIAL_RECEPCAO))
+    if SENHA_INICIAL_RECEPCAO.isdigit():
+        gravar_cfg("senha_recepcao_numerica", "sim")
+
+
+def senha_numerica(tipo):
+    """A senha guardada é só de números? (as novas sempre são; uma antiga com letras ainda é aceita
+    no login até ser trocada). Sem senha = numérica (o teclado já abre só com números)."""
+    chave = "senha_recepcao" if tipo == "recepcao" else "senha_admin"
+    return ler_cfg(chave) is None or ler_cfg(chave + "_numerica") == "sim"
+
+
+# Tentativas de senha erradas (por IP): senhas só de números precisam de limite contra adivinhação
+TENTATIVAS_MAX = 8
+TENTATIVAS_JANELA = 600  # segundos
+_tentativas = {}
+_trava_tentativas = threading.Lock()
+
+
+def checar_tentativas(ip):
+    agora_s = time.time()
+    with _trava_tentativas:
+        lista = [t for t in _tentativas.get(ip, []) if agora_s - t < TENTATIVAS_JANELA]
+        _tentativas[ip] = lista
+        if len(lista) >= TENTATIVAS_MAX:
+            espera = int(TENTATIVAS_JANELA - (agora_s - lista[0])) // 60 + 1
+            raise ErroPedido(HTTPStatus.TOO_MANY_REQUESTS, f"Muitas senhas erradas. Espere {espera} minuto(s) e tente de novo.")
+
+
+def errou_senha(ip):
+    with _trava_tentativas:
+        _tentativas.setdefault(ip, []).append(time.time())
+
+
+def acertou_senha(ip):
+    with _trava_tentativas:
+        _tentativas.pop(ip, None)
 
 
 def senha_recepcao_definida():
@@ -777,6 +813,8 @@ def status(h):
         "diasExpirar": dias_expirar(),
         "cultos": cultos(),
         "senhaObrigatoria": senha_recepcao_definida(),
+        "senhaRecepcaoNumerica": senha_numerica("recepcao"),
+        "senhaAdminNumerica": senha_numerica("admin"),
         "adminConfigurado": admin_configurado(),
         "esteComputador": este,
         # O link dos celulares só é mostrado na tela do próprio computador da projeção.
@@ -800,10 +838,14 @@ def sessao(h):
 
 
 def login(h):
+    ip = h.client_address[0]
+    checar_tentativas(ip)
     senha = str(h.ler_json().get("senha", ""))
     guardada = ler_cfg("senha_recepcao")
     if guardada is None or confere_senha(senha, guardada):
+        acertou_senha(ip)
         return h.responder_json({"token": criar_sessao("recepcao")})
+    errou_senha(ip)
     time.sleep(0.8)
     raise ErroPedido(HTTPStatus.UNAUTHORIZED, "Senha incorreta.")
 
@@ -1076,11 +1118,17 @@ def qr_svg(h):
 
 # ----------------------------- Rotas de administrador (só no PC da projeção) -----------------------------
 
+SENHA_MAX = 12
+
+
 def validar_senha_nova(senha, minimo):
+    """Senhas novas: só números (0 a 9), de `minimo` a 12 dígitos."""
+    if not (senha.isascii() and senha.isdigit()):
+        raise ErroPedido(HTTPStatus.BAD_REQUEST, "Use só números (0 a 9) na senha.")
     if len(senha) < minimo:
-        raise ErroPedido(HTTPStatus.BAD_REQUEST, f"A senha precisa ter pelo menos {minimo} caracteres.")
-    if len(senha) > 100:
-        raise ErroPedido(HTTPStatus.BAD_REQUEST, "Senha longa demais.")
+        raise ErroPedido(HTTPStatus.BAD_REQUEST, f"A senha precisa ter pelo menos {minimo} números.")
+    if len(senha) > SENHA_MAX:
+        raise ErroPedido(HTTPStatus.BAD_REQUEST, f"A senha pode ter no máximo {SENHA_MAX} números.")
 
 
 def admin_criar(h):
@@ -1092,16 +1140,21 @@ def admin_criar(h):
     if senha_recepcao_definida() and confere_senha(senha, ler_cfg("senha_recepcao")):
         raise ErroPedido(HTTPStatus.BAD_REQUEST, "Use uma senha diferente da senha da recepção.")
     gravar_cfg("senha_admin", gerar_hash(senha))
+    gravar_cfg("senha_admin_numerica", "sim")
     registrar("Senha de administrador criada.")
     h.responder_json({"token": criar_sessao("admin")})
 
 
 def admin_login(h):
     h.exigir_este_computador()
+    ip = h.client_address[0]
+    checar_tentativas(ip)
     senha = str(h.ler_json().get("senha", ""))
     guardada = ler_cfg("senha_admin")
     if guardada and confere_senha(senha, guardada):
+        acertou_senha(ip)
         return h.responder_json({"token": criar_sessao("admin")})
+    errou_senha(ip)
     time.sleep(1.0)
     raise ErroPedido(HTTPStatus.UNAUTHORIZED, "Senha de administrador incorreta.")
 
@@ -1209,6 +1262,7 @@ def admin_senha_recepcao(h):
     if admin_configurado() and confere_senha(nova, ler_cfg("senha_admin")):
         raise ErroPedido(HTTPStatus.BAD_REQUEST, "Use uma senha diferente da senha de administrador.")
     gravar_cfg("senha_recepcao", gerar_hash(nova))
+    gravar_cfg("senha_recepcao_numerica", "sim")
     desconectados = 0
     if dados.get("desconectar", True):
         desconectados = encerrar_sessoes("recepcao")
@@ -1222,13 +1276,17 @@ def admin_senha_admin(h):
     h.exigir_admin()
     dados = h.ler_json()
     atual, nova = str(dados.get("atual", "")), str(dados.get("nova", ""))
+    ip = h.client_address[0]
+    checar_tentativas(ip)
     if not confere_senha(atual, ler_cfg("senha_admin")):
+        errou_senha(ip)
         time.sleep(1.0)
         raise ErroPedido(HTTPStatus.BAD_REQUEST, "A senha atual de administrador está incorreta.")
     validar_senha_nova(nova, 6)
     if senha_recepcao_definida() and confere_senha(nova, ler_cfg("senha_recepcao")):
         raise ErroPedido(HTTPStatus.BAD_REQUEST, "Use uma senha diferente da senha da recepção.")
     gravar_cfg("senha_admin", gerar_hash(nova))
+    gravar_cfg("senha_admin_numerica", "sim")
     encerrar_sessoes("admin")
     registrar("Senha de administrador alterada.")
     h.responder_json({"token": criar_sessao("admin")})

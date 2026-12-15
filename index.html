@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="css/responsive.css">
   <link rel="stylesheet" href="css/chat.css">
   <script src="js/janela-app.js"></script>
+  <script src="js/senha-numerica.js"></script>
 </head>
 <body>
   <!-- Cabeçalho fixo com logo e abas -->
@@ -55,7 +56,7 @@
         <form id="form-login" class="form" novalidate>
           <label class="campo">
             <span class="campo__rotulo">Senha da recepção</span>
-            <input type="password" id="login-senha" autocomplete="current-password" required>
+            <input type="password" id="login-senha" data-senha="recepcao" autocomplete="current-password" required>
           </label>
           <p class="erro" id="login-erro" role="alert"></p>
           <button type="submit" class="botao botao--primario" id="login-botao">Entrar</button>
@@ -252,10 +253,10 @@
         <h2 class="cartao__titulo">Criar senha de administrador</h2>
         <p class="cartao__sub">Primeiro acesso. Esta senha protege os ajustes e deve ser diferente da senha da recepção.</p>
         <form class="form" id="form-adm-criar" novalidate>
-          <label class="campo"><span class="campo__rotulo">Nova senha de administrador (mín. 6)</span>
-            <input type="password" id="adm-criar-senha" autocomplete="new-password" minlength="6" required></label>
+          <label class="campo"><span class="campo__rotulo">Nova senha de administrador (só números, 6 a 12)</span>
+            <input type="password" id="adm-criar-senha" data-senha="nova" autocomplete="new-password" minlength="6" required></label>
           <label class="campo"><span class="campo__rotulo">Repita a senha</span>
-            <input type="password" id="adm-criar-senha2" autocomplete="new-password" required></label>
+            <input type="password" id="adm-criar-senha2" data-senha="nova" autocomplete="new-password" required></label>
           <p class="erro" id="adm-criar-erro" role="alert"></p>
           <button type="submit" class="botao botao--primario">Criar e entrar</button>
         </form>
@@ -271,7 +272,7 @@
         <p class="cartao__sub">Área do administrador. Digite a senha de administrador.</p>
         <form class="form" id="form-adm-login" novalidate>
           <label class="campo"><span class="campo__rotulo">Senha de administrador</span>
-            <input type="password" id="adm-login-senha" autocomplete="current-password" required></label>
+            <input type="password" id="adm-login-senha" data-senha="admin" autocomplete="current-password" required></label>
           <p class="erro" id="adm-login-erro" role="alert"></p>
           <button type="submit" class="botao botao--primario" id="adm-login-botao">Entrar</button>
         </form>
@@ -318,10 +319,10 @@
           <p class="cartao__sub" id="info-recepcao"></p>
           <form class="form" id="form-senha-recepcao" novalidate>
             <div class="linha linha--meio">
-              <label class="campo"><span class="campo__rotulo">Nova senha (mín. 4)</span>
-                <input type="password" id="rec-nova" autocomplete="new-password" required></label>
+              <label class="campo"><span class="campo__rotulo">Nova senha (só números, 4 a 12)</span>
+                <input type="password" id="rec-nova" data-senha="nova" autocomplete="new-password" required></label>
               <label class="campo"><span class="campo__rotulo">Repita a senha</span>
-                <input type="password" id="rec-nova2" autocomplete="new-password" required></label>
+                <input type="password" id="rec-nova2" data-senha="nova" autocomplete="new-password" required></label>
             </div>
             <label class="marcar"><input type="checkbox" id="rec-desconectar" checked> Desconectar os celulares (vão pedir a nova senha)</label>
             <p class="erro" id="rec-erro" role="alert"></p>
@@ -336,12 +337,12 @@
           <h2 class="cartao__titulo">Senha de administrador</h2>
           <form class="form" id="form-senha-adm" novalidate>
             <label class="campo"><span class="campo__rotulo">Senha atual de administrador</span>
-              <input type="password" id="adm-atual" autocomplete="current-password" required></label>
+              <input type="password" id="adm-atual" data-senha="admin" autocomplete="current-password" required></label>
             <div class="linha linha--meio">
-              <label class="campo"><span class="campo__rotulo">Nova senha (mín. 6)</span>
-                <input type="password" id="adm-nova" autocomplete="new-password" required></label>
+              <label class="campo"><span class="campo__rotulo">Nova senha (só números, 6 a 12)</span>
+                <input type="password" id="adm-nova" data-senha="nova" autocomplete="new-password" required></label>
               <label class="campo"><span class="campo__rotulo">Repita a senha</span>
-                <input type="password" id="adm-nova2" autocomplete="new-password" required></label>
+                <input type="password" id="adm-nova2" data-senha="nova" autocomplete="new-password" required></label>
             </div>
             <p class="erro" id="adm-senha-erro" role="alert"></p>
             <button type="submit" class="botao botao--primario">Trocar senha de administrador</button>
