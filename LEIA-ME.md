@@ -55,6 +55,19 @@ O app baixa, confere o arquivo (SHA-256), troca o .exe e reinicia em ~10 s. Para
 
 ---
 
+## 0.0 Janela própria e recuperação de backup (versão 2.0.3)
+
+- O app abre na **janela própria do programa** (sem Chrome/Edge, sem abas nem barra de endereço).
+  Fechar a janela do Painel **não desliga**: o sistema fica perto do relógio para os celulares.
+  Para desligar: ícone perto do relógio › *Desligar o sistema* (ou o botão Desligar do Painel).
+  Preferir o navegador? Em `config.ini` › `[servidor]` › `janela_propria = nao`.
+- **Recuperar uma instalação antiga:** copie a pasta antiga inteira para dentro de
+  `<pasta dos dados>\RECUPERAR-BACKUP\` e abra o programa. Visitantes, chat, ajustes que faltam,
+  slides, backups, vídeos, ffmpeg e a camada são juntados (nada do atual é apagado). A pasta antiga vai
+  para `RECUPERAR-BACKUP\_importados\` e o resultado fica em `RELATORIO.txt` e no Painel.
+
+---
+
 ## 0.1 NOVO: link da recepção pela internet (nuvem)
 
 **Link para a equipe:** `https://cadastrar-recepcao.pages.dev` — funciona no Wi-Fi ou nos dados móveis.
