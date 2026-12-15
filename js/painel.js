@@ -7,6 +7,7 @@
 import { confirmar, copiarTexto, toast } from './utils.js';
 import { iniciarAtualizacao } from './atualizacao.js';
 import { iniciarNuvem } from './nuvem-painel.js';
+import { iniciarRecuperar } from './recuperar-painel.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -146,3 +147,4 @@ iniciarNuvem(document.getElementById('pn-nuvem'), (info) => {
   linkNuvem = info.ligada ? `${info.endereco}/` : '';
   mostrarQr(modoQr);
 });
+iniciarRecuperar(document.getElementById('pn-recuperar'));

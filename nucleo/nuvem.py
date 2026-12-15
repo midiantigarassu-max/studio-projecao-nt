@@ -21,6 +21,7 @@ variável de ambiente STUDIO_NT_CHAVE_NUVEM) e no Cloudflare como secret CHAVE_P
 
 import hashlib
 import json
+import traceback
 import os
 import secrets
 import ssl
@@ -31,6 +32,8 @@ import urllib.request
 from datetime import date, datetime, timedelta, timezone
 
 ENDERECO_PADRAO = "https://cadastrar-recepcao.pages.dev"
+# Reserva (mesmo banco D1): usada se o endereço principal falhar
+ENDERECOS_RESERVA = ["https://cadastrar-recepcao.midiant-igarassu.workers.dev"]
 INTERVALO = 5          # segundos entre sincronizações
 INTERVALO_RAPIDO = 1   # logo depois de receber algo (para confirmar e mandar a lista atualizada)
 
@@ -45,6 +48,18 @@ _ultimo_hash_listas = {"h": None, "em": 0}
 
 def endereco():
     return (S.ler_cfg("nuvem_endereco") or ENDERECO_PADRAO).rstrip("/")
+
+
+_endereco_ok = {"url": None}
+
+
+def enderecos():
+    """O que funcionou por último primeiro; depois o principal e as reservas."""
+    lista = [endereco()] + [e for e in ENDERECOS_RESERVA if not S.ler_cfg("nuvem_endereco")]
+    if _endereco_ok["url"] in lista:
+        lista.remove(_endereco_ok["url"])
+        lista.insert(0, _endereco_ok["url"])
+    return lista
 
 
 def chave():
@@ -132,20 +147,31 @@ def chat_para_enviar():
              "texto": l["texto"], "criado": _ms(l["criado_em"])} for l in linhas]
 
 
+def _seguro(nome, fn, padrao):
+    """Uma parte com problema não pode travar a sincronização inteira."""
+    try:
+        return fn()
+    except Exception as e:
+        S.registrar(f"Nuvem: falha ao montar '{nome}' ({e.__class__.__name__}: {e}). "
+                    + traceback.format_exc(limit=3).replace("\n", " | ")[-400:])
+        return padrao
+
+
 def montar_pedido():
-    listas = listas_recentes()
-    h = hashlib.sha256(json.dumps(listas, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+    listas = _seguro("listas", listas_recentes, None)
+    h = hashlib.sha256(json.dumps(listas, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")).hexdigest()
     pedido = {
         "versao": 1,
-        "pc": {**S.info_computador(), "versaoApp": S.VERSAO},
-        "config": {"titulo": S.ler_cfg("titulo"), "cultos": S.cultos(), "idadeCrianca": int(S.ler_cfg("idade_crianca"))},
-        "senha": verificador_senha(),
-        "finalizadas": S.listas_finalizadas(),
-        "chat": chat_para_enviar(),
+        "pc": _seguro("pc", lambda: {**S.info_computador(), "versaoApp": S.VERSAO}, {"nome": "PC", "versaoApp": S.VERSAO}),
+        "config": _seguro("config", lambda: {"titulo": S.ler_cfg("titulo"), "cultos": S.cultos(),
+                                             "idadeCrianca": int(S.ler_cfg("idade_crianca"))}, {}),
+        "senha": _seguro("senha", verificador_senha, None),
+        "finalizadas": _seguro("finalizadas", S.listas_finalizadas, {}),
+        "chat": _seguro("chat", chat_para_enviar, []),
         "confirmar": {k: list(v) for k, v in _confirmar.items()},
     }
     # A lista completa só vai quando mudou (ou a cada minuto, por garantia)
-    if h != _ultimo_hash_listas["h"] or time.time() - _ultimo_hash_listas["em"] > 60:
+    if listas is not None and (h != _ultimo_hash_listas["h"] or time.time() - _ultimo_hash_listas["em"] > 60):
         pedido["listas"] = listas
         pedido["_hash"] = h
     return pedido
@@ -222,23 +248,42 @@ def aplicar(resp):
     return nomes, bool(novos_conf["visitantes"] or novos_conf["comandos"] or novos_conf["chat"])
 
 
-def sincronizar():
-    pedido = montar_pedido()
-    h = pedido.pop("_hash", None)
-    corpo = json.dumps(pedido, ensure_ascii=False).encode("utf-8")
-    req = urllib.request.Request(endereco() + "/api/pc/sincronizar", data=corpo, method="POST", headers={
-        "Content-Type": "application/json", "Authorization": f"Bearer {chave()}",
+def _enviar(base, corpo):
+    req = urllib.request.Request(base + "/api/pc/sincronizar", data=corpo, method="POST", headers={
+        "Content-Type": "application/json", "Authorization": f"Bearer {chave().strip()}",
         "User-Agent": f"StudioProjecaoNT/{S.VERSAO}"})
-    contexto = ssl.create_default_context() if endereco().startswith("https://") else None
+    contexto = ssl.create_default_context() if base.startswith("https://") else None
     try:
         with urllib.request.urlopen(req, timeout=20, context=contexto) as r:
-            resp = json.loads(r.read().decode("utf-8"))
+            return json.loads(r.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         try:
             msg = json.loads(e.read().decode("utf-8")).get("erro")
         except Exception:
             msg = None
-        raise RuntimeError(msg or f"A nuvem respondeu {e.code}.")
+        erro = RuntimeError(msg or f"A nuvem respondeu {e.code}.")
+        erro.definitivo = e.code in (400, 401, 403, 413)  # chave errada etc.: não adianta tentar a reserva
+        raise erro
+    except urllib.error.URLError as e:
+        raise RuntimeError(f"Sem internet ou nuvem fora do ar ({getattr(e, 'reason', e)}).")
+
+
+def sincronizar():
+    pedido = montar_pedido()
+    h = pedido.pop("_hash", None)
+    corpo = json.dumps(pedido, ensure_ascii=False, default=str).encode("utf-8")
+    ultimo_erro = None
+    for base in enderecos():
+        try:
+            resp = _enviar(base, corpo)
+            _endereco_ok["url"] = base
+            break
+        except RuntimeError as e:
+            ultimo_erro = e
+            if getattr(e, "definitivo", False):
+                raise
+    else:
+        raise ultimo_erro
     # Deu certo: o que foi confirmado já foi apagado lá; a lista mandada vale como a última
     for k in _confirmar:
         _confirmar[k] = []
@@ -279,12 +324,15 @@ def rotina():
             time.sleep(INTERVALO_RAPIDO if recebeu else INTERVALO)
         except Exception as e:
             falhas += 1
+            texto = str(e) if isinstance(e, RuntimeError) else f"{e.__class__.__name__}: {e}"
             with _trava:
                 if estado["online"]:
                     offline_desde = time.time()
-                estado.update(online=False, erro=str(e)[:200], desde=None)
-            if falhas in (1, 10) or falhas % 100 == 0:
-                S.registrar(f"Nuvem: sem conexão ({e}). Os cadastros esperam guardados na nuvem.")
+                mudou_erro = estado["erro"] != texto[:200]
+                estado.update(online=False, erro=texto[:200], desde=None)
+            if mudou_erro or falhas % 100 == 0:
+                detalhe = "" if isinstance(e, RuntimeError) else " | " + traceback.format_exc(limit=4).replace("\n", " | ")[-600:]
+                S.registrar(f"Nuvem: sem conexão ({texto}). Os cadastros esperam guardados na nuvem.{detalhe}")
             time.sleep(min(60, INTERVALO * (2 ** min(falhas - 1, 4))))
 
 

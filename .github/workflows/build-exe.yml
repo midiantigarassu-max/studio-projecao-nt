@@ -88,6 +88,15 @@ jobs:
           }
           if (-not (Test-Path (Join-Path $dados "dados\visitantes.db"))) { throw "Não criou a pasta de dados." }
 
+      - name: Conferir a janela própria (pywebview) dentro do .exe
+        shell: pwsh
+        run: |
+          $arq = Join-Path $env:RUNNER_TEMP "janela.txt"
+          Start-Process -FilePath "dist\StudioProjecaoNT.exe" -ArgumentList "--testar-janela",$arq -Wait
+          $r = Get-Content $arq -ErrorAction SilentlyContinue
+          "Janela própria: $r"
+          if ($r -ne "ok") { throw "A janela própria não veio no .exe: $r" }
+
       - name: SHA-256 (conferência usada pelo atualizador)
         shell: pwsh
         run: |

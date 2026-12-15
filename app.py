@@ -2,23 +2,31 @@
 app.py — entrada do aplicativo Windows (StudioProjecaoNT.exe).
 
 O mesmo servidor do INICIAR_SISTEMA.bat, empacotado num .exe só (PyInstaller):
-  • sem janela preta; ícone na bandeja (perto do relógio) com Abrir Painel / Studio / Desligar;
-  • a pasta de DADOS fica separada do app (veja nucleo/caminhos.py);
-  • se atualiza sozinho pelas versões publicadas no GitHub (veja nucleo/atualizar.py).
+  • abre na JANELA PRÓPRIA do programa (motor do Edge/WebView2), sem Chrome e sem barra de endereço;
+    se o WebView2 faltar, volta a abrir no navegador;
+  • ícone perto do relógio: Abrir Painel / Studio / Pasta dos dados / Desligar;
+  • fechar a janela do Painel deixa o sistema ligado perto do relógio (para os celulares);
+  • a pasta de DADOS fica separada do app (nucleo/caminhos.py) e há recuperação de backup
+    (pasta RECUPERAR-BACKUP, nucleo/recuperar.py);
+  • se atualiza sozinho pelas versões publicadas no GitHub (nucleo/atualizar.py).
 
 Opções de linha de comando:
   --pasta "C:\\pasta"   usa esta pasta de dados (e lembra dela)
   --operacao           abre o Studio em vez do Painel
-  --sem-navegador      não abre o navegador
+  --sem-navegador      não abre janela nenhuma (fica só perto do relógio)
+  --navegador          abre no navegador em vez da janela própria
   --desligar           desliga o sistema que estiver ligado
   --identificar JSON   (uso interno) mostra os números nos monitores
+  --testar-janela ARQ  (uso interno, montagem) confere se a janela própria veio no .exe
   --esperar-pid N      (uso interno, depois de atualizar) espera o app antigo fechar
 """
 
+import json
 import os
 import sys
 import threading
 import time
+import urllib.request
 
 
 def esperar_processo(pid, limite=30):
@@ -41,13 +49,13 @@ def esperar_processo(pid, limite=30):
         time.sleep(0.3)
 
 
-def icone_na_bandeja(servidor):
+def icone_na_bandeja(servidor, ao_desligar=None):
     """Ícone perto do relógio do Windows (se a biblioteca pystray veio no .exe)."""
     try:
         import pystray
         from PIL import Image
     except ImportError:
-        return
+        return None
     from nucleo import caminhos
     try:
         imagem = Image.open(os.path.join(caminhos.PASTA_APP, "assets", "icons", "projecao-64.png"))
@@ -65,6 +73,8 @@ def icone_na_bandeja(servidor):
 
     def desligar(icone, *_):
         servidor.desligar_servidor()
+        if ao_desligar:
+            ao_desligar()
         icone.stop()
 
     menu = pystray.Menu(
@@ -79,8 +89,36 @@ def icone_na_bandeja(servidor):
     return icone
 
 
+def pagina_pedida():
+    return "operacao" if "--operacao" in sys.argv else "ajustes" if "--ajustes" in sys.argv else "painel"
+
+
+def pedir_janela_ao_ligado(porta, pagina):
+    """O sistema já está aberto: pede para ele mostrar a janela (em vez de abrir outro)."""
+    try:
+        req = urllib.request.Request(f"http://127.0.0.1:{porta}/api/app/janela", method="POST",
+                                     data=json.dumps({"pagina": pagina}).encode(),
+                                     headers={"Content-Type": "application/json"})
+        urllib.request.urlopen(req, timeout=4).read()
+        return True
+    except Exception:
+        return False
+
+
+def testar_janela(arquivo):
+    """Montagem (CI): confere se o pywebview e o motor do Edge vieram dentro do .exe."""
+    try:
+        import webview  # noqa: F401
+        from webview.platforms import edgechromium  # noqa: F401
+        resultado = "ok"
+    except Exception as e:
+        resultado = f"erro: {e.__class__.__name__}: {e}"
+    with open(arquivo, "w", encoding="utf-8") as f:
+        f.write(resultado)
+
+
 def main():
-    # App sem janela (PyInstaller --noconsole): não existe console, então print() quebraria.
+    # App sem janela de console (PyInstaller --noconsole): print() quebraria.
     if sys.stdout is None:
         sys.stdout = open(os.devnull, "w", encoding="utf-8")
     if sys.stderr is None:
@@ -92,24 +130,94 @@ def main():
         sys.argv = [sys.argv[0]] + sys.argv[i + 1:i + 2]
         identificar_telas.main()
         return
+    if "--testar-janela" in sys.argv:
+        i = sys.argv.index("--testar-janela")
+        testar_janela(sys.argv[i + 1] if i + 1 < len(sys.argv) else "janela.txt")
+        return
     if "--esperar-pid" in sys.argv:
         i = sys.argv.index("--esperar-pid")
         if i + 1 < len(sys.argv):
             esperar_processo(sys.argv[i + 1])
 
     import servidor
-    icone = None
-    if not any(a in sys.argv for a in ("--desligar", "--diagnostico", "--redefinir-adm")):
-        icone = icone_na_bandeja(servidor)
-    try:
+    from nucleo import janela
+
+    if any(a in sys.argv for a in ("--desligar", "--diagnostico", "--redefinir-adm")):
         servidor.main()
-    finally:
+        os._exit(0)
+
+    pagina = pagina_pedida()
+    depois_de_atualizar = "--depois-de-atualizar" in sys.argv
+    sem_janela = "--sem-navegador" in sys.argv and not depois_de_atualizar
+    usar_janela = (not sem_janela and "--navegador" not in sys.argv and servidor.JANELA_PROPRIA
+                   and janela.disponivel())
+
+    # Já está aberto? Só mostra a janela dele.
+    ligado = servidor.achar_sistema_ligado()
+    if ligado and not sem_janela and pedir_janela_ao_ligado(ligado, pagina):
+        os._exit(0)
+
+    if not usar_janela:
+        # Modo antigo: navegador (ou nada, com --sem-navegador)
+        icone = None if ligado else icone_na_bandeja(servidor)
+        try:
+            servidor.main()
+        finally:
+            if icone:
+                try:
+                    icone.stop()
+                except Exception:
+                    pass
+        os._exit(0)
+
+    # ---------------- Janela própria ----------------
+    servidor.ABRIR_PAGINA = janela.abrir
+    if "--sem-navegador" not in sys.argv:
+        sys.argv.append("--sem-navegador")  # quem abre a janela é este arquivo, não o servidor
+    icone = icone_na_bandeja(servidor, ao_desligar=janela.encerrar)
+
+    def rodar_servidor():
+        try:
+            servidor.main()
+        finally:
+            janela.encerrar()  # sistema desligado (Painel › Desligar, bandeja, atualização): fecha as janelas
+
+    t = threading.Thread(target=rodar_servidor, name="servidor", daemon=True)
+    t.start()
+    for _ in range(200):  # espera a porta ficar pronta (até ~20 s)
+        if servidor.servidor_http is not None and servidor.ja_esta_ligado(servidor.PORTA):
+            break
+        if not t.is_alive():
+            os._exit(1)
+        time.sleep(0.1)
+    url = servidor.endereco_local(pagina)
+
+    def ao_esconder():
         if icone:
             try:
-                icone.stop()  # tira o ícone da bandeja (senão fica um "fantasma" até passar o mouse)
+                icone.notify("O sistema continua ligado aqui perto do relógio. Clique no ícone para abrir.",
+                             "Studio de Projeção NT")
             except Exception:
                 pass
-    # Garante que o processo termina (libera o .exe e a porta para a versão nova)
+
+    try:
+        janela.executar(url, servidor.PASTA_DADOS, ao_esconder=ao_esconder)
+    except Exception as e:
+        # Sem WebView2 (ou outro problema): volta para o navegador e segue ligado
+        servidor.registrar(f"Janela própria indisponível ({e.__class__.__name__}: {e}); usando o navegador.")
+        servidor.ABRIR_PAGINA = None
+        servidor.abrir_no_navegador(url, avisar_se_faltar=True)
+        t.join()
+
+    # As janelas fecharam: garante que o sistema desliga e o processo termina
+    if t.is_alive():
+        servidor.desligar_servidor()
+        t.join(timeout=10)
+    if icone:
+        try:
+            icone.stop()
+        except Exception:
+            pass
     os._exit(0)
 
 

@@ -1,4 +1,6 @@
 # Só para MONTAR o .exe (o sistema em si usa apenas a biblioteca padrão do Python)
+# pywebview: janela própria do app (usa o Microsoft Edge WebView2 do Windows)
 pyinstaller==6.11.1
 pystray==0.19.5
 pillow==11.0.0
+pywebview==5.3.2

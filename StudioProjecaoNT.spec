@@ -8,6 +8,19 @@
 import glob
 import os
 
+from PyInstaller.utils.hooks import collect_all
+
+# Janela própria (pywebview + motor do Edge/WebView2 via pythonnet)
+extras_datas, extras_bin, extras_hidden = [], [], []
+for pacote in ("webview", "clr_loader", "pythonnet"):
+    try:
+        d, b, h = collect_all(pacote)
+        extras_datas += d
+        extras_bin += b
+        extras_hidden += h
+    except Exception:
+        pass
+
 PAGINAS = ["index.html", "operacao.html", "painel.html", "projecao.html"]
 datas = [(p, ".") for p in PAGINAS]
 datas += [("config.ini", ".")]
@@ -19,10 +32,12 @@ datas += [(f, ".") for f in glob.glob("*.webmanifest") + glob.glob("sw.js") + gl
 a = Analysis(
     ["app.py"],
     pathex=["."],
-    binaries=[],
-    datas=datas,
-    hiddenimports=["nucleo.identificar_telas", "qrcodigo", "pystray._win32", "PIL.Image"],
-    excludes=["unittest", "pydoc", "test"],
+    binaries=extras_bin,
+    datas=datas + extras_datas,
+    hiddenimports=["nucleo.identificar_telas", "nucleo.janela", "nucleo.recuperar", "qrcodigo", "pystray._win32",
+                   "PIL.Image", "webview", "webview.platforms.edgechromium", "webview.platforms.winforms", "clr"]
+                  + extras_hidden,
+    excludes=["pydoc", "test"],
     noarchive=False,
 )
 pyz = PYZ(a.pure)

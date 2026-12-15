@@ -82,7 +82,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
-from nucleo import atualizar, caminhos, nuvem, projecao, sistema
+from nucleo import atualizar, caminhos, nuvem, projecao, recuperar, sistema
 from nucleo.versao import VERSAO
 
 # PASTA_APP = páginas e código (dentro do .exe, ou a pasta do servidor.py)
@@ -130,6 +130,9 @@ INSTALAR_CAMADA_AUTO = config.get("projecao", "instalar_camada_automaticamente",
     "nao", "não", "no", "false", "0")
 SENHA_INICIAL_RECEPCAO = config.get("servidor", "senha_recepcao", fallback="").strip()
 ABRIR_NAVEGADOR = config.get("servidor", "abrir_navegador", fallback="sim").strip().lower() not in (
+    "nao", "não", "no", "false", "0")
+# App .exe: janela própria do programa (pywebview/WebView2) em vez do navegador
+JANELA_PROPRIA = config.get("servidor", "janela_propria", fallback="sim").strip().lower() not in (
     "nao", "não", "no", "false", "0")
 # Abrir o Painel/Studio numa janela própria do navegador, SEM extensões (IDM, bloqueadores, tradutores…
 # não aparecem por cima das páginas do sistema). Só em navegadores Chrome/Edge/Brave/Opera.
@@ -491,9 +494,19 @@ def navegadores_instalados():
     return sistema.navegadores_instalados()
 
 
+# No app .exe as páginas abrem na janela própria do programa (nucleo/janela.py). O app.py liga isto.
+ABRIR_PAGINA = None
+
+
 def abrir_no_navegador(url, navegador=None, avisar_se_faltar=False):
     """Abre a página no navegador escolhido (ou no padrão do computador).
     Se o escolhido não existir mais, abre no padrão e (opcional) avisa na própria página."""
+    if ABRIR_PAGINA and urlsplit(url).hostname in ("127.0.0.1", "localhost"):
+        try:
+            if ABRIR_PAGINA(url):
+                return True
+        except Exception as e:
+            registrar(f"Janela do app não abriu ({e}); abrindo no navegador.")
     navegador = navegador or ler_cfg("navegador")
     if avisar_se_faltar and navegador and navegador != "padrao" and \
             navegador not in [n["id"] for n in navegadores_instalados()]:
@@ -1627,11 +1640,59 @@ def r_nuvem_gerar_chave(h):
     h.responder_json({**nuvem.info(), "chave": nova})
 
 
+# ----------------------------- Recuperar backup (pasta antiga) -----------------------------
+
+def r_recuperar(h):
+    h.exigir_este_computador()
+    pasta = recuperar.pasta_recuperar(PASTA)
+    conteudo = [n for n in os.listdir(pasta) if n not in ("LEIA-ME.txt", "RELATORIO.txt", "_importados")]
+    h.responder_json({"pasta": pasta, "esperando": conteudo, "ultimo": recuperar.estado["ultimo"]})
+
+
+def r_recuperar_abrir(h):
+    h.exigir_este_computador()
+    pasta = recuperar.pasta_recuperar(PASTA)
+    try:
+        if WINDOWS:
+            os.startfile(pasta)  # noqa: só existe no Windows
+        else:
+            webbrowser.open("file://" + pasta)
+    except Exception as e:
+        raise ErroPedido(HTTPStatus.INTERNAL_SERVER_ERROR, f"Não abriu a pasta: {e}")
+    h.responder_json({"ok": True})
+
+
+def r_recuperar_agora(h):
+    """Junta agora o que estiver na pasta. Slides e vídeos entram ao reiniciar o programa."""
+    h.exigir_este_computador()
+    try:
+        r = recuperar.recuperar(PASTA, db, trava_db, registrar)
+    except Exception as e:
+        raise ErroPedido(HTTPStatus.INTERNAL_SERVER_ERROR, f"Não foi possível recuperar: {e}")
+    if r:
+        avisar("mudou")
+    h.responder_json({"ok": True, "ultimo": r, "reiniciar": bool(r)})
+
+
+def r_app_janela(h):
+    """Abre uma página na janela do app (usado pelo ícone perto do relógio e ao abrir o .exe de novo)."""
+    h.exigir_este_computador()
+    pagina = str(h.ler_json().get("pagina") or "painel")
+    if pagina not in ("painel", "operacao", "ajustes", "projecao", "recepcao"):
+        raise ErroPedido(HTTPStatus.BAD_REQUEST, "Página inválida.")
+    abrir_no_navegador(endereco_local(pagina) if pagina != "recepcao" else f"http://127.0.0.1:{PORTA}/recepcao/")
+    h.responder_json({"ok": True})
+
+
 ROTAS = {
     **projecao.ROTAS,
     ("GET", "/api/status"): status,
     ("GET", "/api/app/info"): r_app_info,
     ("GET", "/api/nuvem"): r_nuvem,
+    ("POST", "/api/app/janela"): r_app_janela,
+    ("GET", "/api/recuperar"): r_recuperar,
+    ("POST", "/api/recuperar/abrir-pasta"): r_recuperar_abrir,
+    ("POST", "/api/recuperar/agora"): r_recuperar_agora,
     ("POST", "/api/nuvem"): r_nuvem_salvar,
     ("POST", "/api/nuvem/gerar-chave"): r_nuvem_gerar_chave,
     ("GET", "/api/app/atualizacao"): r_app_atualizacao,
@@ -1824,6 +1885,12 @@ def main():
     servidor_http.daemon_threads = True
     threading.Thread(target=rotina_de_limpeza, daemon=True).start()
     threading.Thread(target=rotina_situacao, daemon=True).start()
+
+    # Pasta antiga colocada em RECUPERAR-BACKUP? Junta tudo antes de carregar slides e biblioteca.
+    try:
+        recuperar.recuperar(PASTA, db, trava_db, registrar)
+    except Exception as e:
+        registrar(f"Recuperação de backup falhou: {e}")
 
     projecao.iniciar(SimpleNamespace(
         PASTA=PASTA, PASTA_APP=PASTA_APP, PASTA_DADOS=PASTA_DADOS, porta=lambda: PORTA, registrar=registrar, ler_cfg=ler_cfg,
