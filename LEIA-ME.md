@@ -55,6 +55,24 @@ O app baixa, confere o arquivo (SHA-256), troca o .exe e reinicia em ~10 s. Para
 
 ---
 
+## 0.00 Versão 2.0.5: instalar em qualquer PC e ligar à nuvem sem chave
+
+**Instalar:** baixe `StudioProjecaoNT-Instalar.exe` nas Releases e instale (não precisa de administrador;
+vai para a pasta do usuário, então as atualizações automáticas funcionam). Os dados ficam em
+`Documentos\StudioProjecaoNT` (ou na pasta antiga, se já existir). Dados antigos: pasta `RECUPERAR-BACKUP`.
+
+**Ligar o PC à nuvem (Painel › Celulares pela internet):**
+- O Painel mostra um **código** (ex.: `UELKLZ`). Em um PC que já está ligado, o mesmo cartão mostra
+  "Outros PCs pedindo para ligar" › **Aprovar** (confira se o código é o mesmo).
+- Ou digite a **senha de administrador do PC principal** no campo "Ligar".
+
+**Vários PCs:** só **um** recebe os cadastros por vez (o que estiver ligado). Os outros ficam "Em espera"
+e assumem sozinhos quando o principal desligar (em até 30 s). Para trocar na hora: **Usar este PC como principal**.
+
+**Atualização automática:** vem ligada; o app procura versão nova a cada hora e instala quando nada estiver projetando.
+
+---
+
 ## 0.0 Janela própria e recuperação de backup (versão 2.0.3)
 
 - O app abre na **janela própria do programa** (sem Chrome/Edge, sem abas nem barra de endereço).

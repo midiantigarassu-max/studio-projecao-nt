@@ -21,6 +21,8 @@ variável de ambiente STUDIO_NT_CHAVE_NUVEM) e no Cloudflare como secret CHAVE_P
 
 import hashlib
 import json
+import socket
+import uuid
 import traceback
 import os
 import secrets
@@ -38,7 +40,9 @@ INTERVALO = 5          # segundos entre sincronizações
 INTERVALO_RAPIDO = 1   # logo depois de receber algo (para confirmar e mandar a lista atualizada)
 
 S = None  # o módulo servidor (funções do banco, avisos etc.)
-estado = {"online": False, "ultimaOk": None, "erro": "", "recebidos": 0, "ultimosNomes": [], "desde": None, "chegada": None}
+estado = {"online": False, "ultimaOk": None, "erro": "", "recebidos": 0, "ultimosNomes": [], "desde": None, "chegada": None,
+          "vinculo": None, "espera": None, "pedidos": [], "pcs": []}
+_assumir = {"agora": False}
 _trava = threading.Lock()
 _confirmar = {"visitantes": [], "comandos": [], "chat": []}
 _ultimo_hash_listas = {"h": None, "em": 0}
@@ -63,16 +67,143 @@ def enderecos():
 
 
 def chave():
+    """Chave mestra antiga (CHAVE_PC colada à mão). As instalações novas usam o token do vínculo."""
     return os.environ.get("STUDIO_NT_CHAVE_NUVEM") or S.ler_cfg("nuvem_chave") or ""
 
 
+# ----------------------------- Identidade deste PC (vínculo) -----------------------------
+# Cada computador tem o seu id e o seu token. Fica no banco da pasta de dados, mas preso ao nome do
+# computador: se a pasta for copiada para outro PC, aquele PC pede um vínculo próprio.
+
+def identidade():
+    host = socket.gethostname()
+    try:
+        ident = json.loads(S.ler_cfg("nuvem_pc") or "{}")
+    except ValueError:
+        ident = {}
+    if ident.get("host") != host or not ident.get("id"):
+        ident = {"host": host, "id": uuid.uuid4().hex + uuid.uuid4().hex[:8], "token": None}
+        S.gravar_cfg("nuvem_pc", json.dumps(ident))
+    return ident
+
+
+def gravar_token(token):
+    ident = identidade()
+    ident["token"] = token
+    S.gravar_cfg("nuvem_pc", json.dumps(ident))
+    with _trava:
+        estado.update(vinculo=None, erro="")
+
+
+def esquecer_token():
+    ident = identidade()
+    if ident.get("token"):
+        ident["token"] = None
+        S.gravar_cfg("nuvem_pc", json.dumps(ident))
+
+
+def credencial():
+    """(segredo, tipo): o token deste PC; senão a chave mestra antiga (se a nuvem ainda não recusou)."""
+    ident = identidade()
+    if ident.get("token"):
+        return ident["token"], "token"
+    c = chave().strip()
+    if c and S.ler_cfg("nuvem_chave_recusada") != hashlib.sha256(c.encode()).hexdigest()[:16]:
+        return c, "chave"
+    return None, None
+
+
 def ligada():
-    return (S.ler_cfg("nuvem_ligada") or "sim") == "sim" and bool(chave())
+    return (S.ler_cfg("nuvem_ligada") or "sim") == "sim"
+
+
+def _cabecalhos(segredo=None):
+    ident = identidade()
+    h = {"Content-Type": "application/json", "User-Agent": f"StudioProjecaoNT/{S.VERSAO}",
+         "X-PC-Id": ident["id"], "X-PC-Nome": socket.gethostname()[:40]}
+    if segredo:
+        h["Authorization"] = f"Bearer {segredo}"
+    return h
+
+
+def _post(caminho, dados, segredo=None, timeout=20):
+    """POST para a nuvem (tenta o endereço reserva se o principal estiver fora do ar)."""
+    corpo = json.dumps(dados, ensure_ascii=False, default=str).encode("utf-8")
+    ultimo = None
+    for base in enderecos():
+        req = urllib.request.Request(base + caminho, data=corpo, method="POST", headers=_cabecalhos(segredo))
+        contexto = ssl.create_default_context() if base.startswith("https://") else None
+        try:
+            with urllib.request.urlopen(req, timeout=timeout, context=contexto) as r:
+                _endereco_ok["url"] = base
+                return json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            try:
+                d = json.loads(e.read().decode("utf-8"))
+            except Exception:
+                d = {}
+            erro = RuntimeError(d.get("erro") or f"A nuvem respondeu {e.code}.")
+            erro.status = e.code
+            erro.vincular = bool(d.get("vincular"))
+            raise erro  # resposta da própria nuvem: não adianta tentar a reserva
+        except urllib.error.URLError as e:
+            ultimo = RuntimeError(f"Sem internet ou nuvem fora do ar ({getattr(e, 'reason', e)}).")
+            ultimo.status = 0
+    raise ultimo
+
+
+def pedir_vinculo():
+    """Pede para ligar este PC: recebe um código (para um PC já ligado aprovar) ou o token, se já aprovado."""
+    ident = identidade()
+    atual = (estado.get("vinculo") or {}).get("codigo")
+    r = _post("/api/pc/vincular", {"pcId": ident["id"], "nome": socket.gethostname()[:40], "versao": S.VERSAO, "codigo": atual})
+    if r.get("token"):
+        gravar_token(r["token"])
+        S.registrar("Nuvem: este PC foi ligado à nuvem.")
+        return True
+    with _trava:
+        estado["vinculo"] = {"codigo": r.get("codigo"), "adminSal": r.get("adminSal"), "iteracoes": r.get("iteracoes") or 200000,
+                             "adminPossivel": bool(r.get("adminSal"))}
+    return False
+
+
+def vincular_com_senha(senha):
+    """Liga este PC usando a senha de administrador do PC principal (sem precisar de aprovação)."""
+    if not (senha.isascii() and senha.isdigit()):
+        raise RuntimeError("Use só números (a senha de administrador do PC principal).")
+    if not (estado.get("vinculo") or {}).get("adminSal"):
+        pedir_vinculo()
+    v = estado.get("vinculo") or {}
+    if not v.get("adminSal"):
+        raise RuntimeError("A nuvem ainda não tem a senha de administrador: aprove pelo código em um PC já ligado.")
+    h = hashlib.pbkdf2_hmac("sha256", senha.encode("utf-8"), bytes.fromhex(v["adminSal"]), int(v["iteracoes"])).hex()
+    ident = identidade()
+    r = _post("/api/pc/vincular", {"pcId": ident["id"], "nome": socket.gethostname()[:40], "versao": S.VERSAO, "h": h})
+    if not r.get("token"):
+        raise RuntimeError("A nuvem não ligou este PC. Tente de novo.")
+    gravar_token(r["token"])
+    S.registrar("Nuvem: este PC foi ligado com a senha de administrador.")
+    return True
+
+
+def gerenciar_pc(acao, pc_id, codigo=None):
+    segredo, _ = credencial()
+    if not segredo:
+        raise RuntimeError("Este PC ainda não está ligado à nuvem.")
+    _post(f"/api/pc/{acao}", {"pcId": pc_id, "codigo": codigo}, segredo)
+    with _trava:
+        estado["pedidos"] = [p for p in estado.get("pedidos") or [] if p.get("pcId") != pc_id]
+    return True
+
+
+def assumir():
+    _assumir["agora"] = True
 
 
 def gerar_chave():
     nova = secrets.token_urlsafe(32)
     S.gravar_cfg("nuvem_chave", nova)
+    S.gravar_cfg("nuvem_chave_recusada", None)
     _ultimo_hash_listas["h"] = None
     return nova
 
@@ -80,9 +211,13 @@ def gerar_chave():
 def info():
     with _trava:
         e = dict(estado)
+    if e.get("vinculo"):
+        e["vinculo"] = {k: v for k, v in e["vinculo"].items() if k != "adminSal"}
     c = chave()
-    return {**e, "ligada": ligada(), "configurada": bool(c), "endereco": endereco(),
-            "chaveFinal": c[-4:] if c else "", "chaveDoAmbiente": bool(os.environ.get("STUDIO_NT_CHAVE_NUVEM"))}
+    segredo, tipo = credencial() if S else (None, None)
+    return {**e, "ligada": ligada(), "configurada": bool(segredo), "modo": tipo or "nenhum", "endereco": endereco(),
+            "pcNome": socket.gethostname(), "chaveFinal": c[-4:] if c else "",
+            "chaveDoAmbiente": bool(os.environ.get("STUDIO_NT_CHAVE_NUVEM"))}
 
 
 # ----------------------------- O que o PC manda -----------------------------
@@ -110,6 +245,18 @@ def verificador_senha():
         return None
     return {"sal": sal, "iteracoes": 200_000, "verif": hashlib.sha256(h.encode("ascii")).hexdigest(),
             "numerica": S.senha_numerica("recepcao")}
+
+
+def verificador_admin():
+    """Para outros PCs se ligarem com a senha de administrador deste (a nuvem guarda só o verificador)."""
+    guardada = S.ler_cfg("senha_admin")
+    if not guardada:
+        return None
+    try:
+        _, sal, h = guardada.split("$")
+    except ValueError:
+        return None
+    return {"sal": sal, "iteracoes": 200_000, "verif": hashlib.sha256(h.encode("ascii")).hexdigest()}
 
 
 def listas_recentes():
@@ -169,6 +316,8 @@ def montar_pedido():
         "senha": _seguro("senha", verificador_senha, None),
         "finalizadas": _seguro("finalizadas", S.listas_finalizadas, {}),
         "chat": _seguro("chat", chat_para_enviar, []),
+        "admin": _seguro("admin", verificador_admin, None),
+        "assumir": _assumir["agora"],
         "confirmar": {k: list(v) for k, v in _confirmar.items()},
     }
     # A lista completa só vai quando mudou (ou a cada minuto, por garantia)
@@ -249,47 +398,23 @@ def aplicar(resp):
     return nomes, bool(novos_conf["visitantes"] or novos_conf["comandos"] or novos_conf["chat"])
 
 
-def _enviar(base, corpo):
-    req = urllib.request.Request(base + "/api/pc/sincronizar", data=corpo, method="POST", headers={
-        "Content-Type": "application/json", "Authorization": f"Bearer {chave().strip()}",
-        "User-Agent": f"StudioProjecaoNT/{S.VERSAO}"})
-    contexto = ssl.create_default_context() if base.startswith("https://") else None
-    try:
-        with urllib.request.urlopen(req, timeout=20, context=contexto) as r:
-            return json.loads(r.read().decode("utf-8"))
-    except urllib.error.HTTPError as e:
-        try:
-            msg = json.loads(e.read().decode("utf-8")).get("erro")
-        except Exception:
-            msg = None
-        erro = RuntimeError(msg or f"A nuvem respondeu {e.code}.")
-        erro.definitivo = e.code in (400, 401, 403, 413)  # chave errada etc.: não adianta tentar a reserva
-        raise erro
-    except urllib.error.URLError as e:
-        raise RuntimeError(f"Sem internet ou nuvem fora do ar ({getattr(e, 'reason', e)}).")
-
-
-def sincronizar():
+def sincronizar(segredo):
     pedido = montar_pedido()
     h = pedido.pop("_hash", None)
-    corpo = json.dumps(pedido, ensure_ascii=False, default=str).encode("utf-8")
-    ultimo_erro = None
-    for base in enderecos():
-        try:
-            resp = _enviar(base, corpo)
-            _endereco_ok["url"] = base
-            break
-        except RuntimeError as e:
-            ultimo_erro = e
-            if getattr(e, "definitivo", False):
-                raise
-    else:
-        raise ultimo_erro
+    resp = _post("/api/pc/sincronizar", pedido, segredo)
+    _assumir["agora"] = False
+    if resp.get("espera"):
+        # Outro PC está ligado e recebendo os cadastros: este espera (e assume sozinho quando aquele desligar)
+        with _trava:
+            estado.update(espera=resp.get("ativo") or {"nome": "outro PC"}, pedidos=[], pcs=[])
+        return [], False
     # Deu certo: o que foi confirmado já foi apagado lá; a lista mandada vale como a última
     for k in _confirmar:
         _confirmar[k] = []
     if h:
         _ultimo_hash_listas.update(h=h, em=time.time())
+    with _trava:
+        estado.update(espera=None, pedidos=resp.get("pedidos") or [], pcs=resp.get("pcs") or [])
     return aplicar(resp)
 
 
@@ -303,8 +428,23 @@ def rotina():
                 estado.update(online=False, erro="")
             time.sleep(INTERVALO)
             continue
+        segredo, tipo = credencial()
+        if not segredo:
+            # Sem vínculo: pede um código e espera ser aprovado (ou a senha de administrador no Painel)
+            try:
+                if not pedir_vinculo():
+                    with _trava:
+                        estado.update(online=False, erro="")
+                    time.sleep(INTERVALO)
+                    continue
+                segredo, tipo = credencial()
+            except Exception as e:
+                with _trava:
+                    estado.update(online=False, erro=str(e)[:200])
+                time.sleep(min(60, INTERVALO * 3))
+                continue
         try:
-            nomes, recebeu = sincronizar()
+            nomes, recebeu = sincronizar(segredo)
             if nomes:
                 with _trava:
                     estado["recebidos"] += len(nomes)
@@ -324,6 +464,15 @@ def rotina():
             falhas, primeira, offline_desde = 0, False, time.time()
             time.sleep(INTERVALO_RAPIDO if recebeu else INTERVALO)
         except Exception as e:
+            if getattr(e, "vincular", False):
+                # A nuvem não reconhece mais esta chave/token: passa a pedir vínculo (mostra o código no Painel)
+                if tipo == "token":
+                    esquecer_token()
+                else:
+                    S.gravar_cfg("nuvem_chave_recusada", hashlib.sha256(segredo.encode()).hexdigest()[:16])
+                S.registrar(f"Nuvem: a {'chave' if tipo == 'chave' else 'ligação'} deste PC foi recusada; pedindo vínculo de novo.")
+                time.sleep(1)
+                continue
             falhas += 1
             texto = str(e) if isinstance(e, RuntimeError) else f"{e.__class__.__name__}: {e}"
             with _trava:
