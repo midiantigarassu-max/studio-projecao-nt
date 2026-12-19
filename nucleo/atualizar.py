@@ -33,7 +33,7 @@ from .versao import VERSAO
 
 REPO_PADRAO = "midiantigarassu-max/studio-projecao-nt"
 NOME_ARQUIVO = "StudioProjecaoNT.exe"
-VERIFICAR_A_CADA = 6 * 3600
+VERIFICAR_A_CADA = 3600  # procura versão nova a cada hora
 
 estado = {
     "versao": VERSAO, "modo": "exe" if caminhos.EH_EXE else "script",
@@ -67,7 +67,8 @@ def link_confiavel(url):
 
 
 def automatica():
-    return (ctx.ler_cfg("atualizacao_automatica") or "nao") == "sim"
+    # Ligada por padrão: o app se atualiza sozinho quando não houver nada projetando
+    return (ctx.ler_cfg("atualizacao_automatica") or "sim") == "sim"
 
 
 def verificar(publicar=True):
@@ -167,7 +168,11 @@ def _instalar():
                 os.remove(antigo)
             except OSError:
                 antigo = exe + f".antigo-{int(time.time())}"
-        os.replace(exe, antigo)
+        try:
+            os.replace(exe, antigo)
+        except PermissionError:
+            raise RuntimeError("Sem permissão para trocar o app nesta pasta (ex.: Arquivos de Programas). "
+                               "Instale com o StudioProjecaoNT-Instalar.exe (vai para a sua pasta de usuário) e abra de lá.")
         os.replace(novo, exe)
         ctx.registrar(f"Atualização: versão {VERSAO} → {estado['nova']} instalada. Reiniciando.")
         with _trava:

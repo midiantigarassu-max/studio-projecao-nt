@@ -105,7 +105,7 @@ def _juntar_banco(db, trava, arquivo, rel):
                 antes = db.total_changes
                 db.execute("insert or ignore into main.configuracoes (chave, valor) "
                            "select chave, valor from antigo.configuracoes "
-                           "where chave not in ('nuvem_chave', 'nuvem_chat_ultimo')")
+                           "where chave not in ('nuvem_chave', 'nuvem_chat_ultimo', 'nuvem_pc', 'nuvem_chave_recusada')")
                 rel["ajustes"] += db.total_changes - antes
             db.commit()
         finally:
