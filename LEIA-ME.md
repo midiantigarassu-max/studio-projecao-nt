@@ -58,7 +58,9 @@ O app baixa, confere o arquivo (SHA-256), troca o .exe e reinicia em ~10 s. Para
 ## 0.00 Versão 2.0.5: instalar em qualquer PC e ligar à nuvem sem chave
 
 **Instalar:** baixe `StudioProjecaoNT-Instalar.exe` nas Releases e instale (não precisa de administrador;
-vai para a pasta do usuário, então as atualizações automáticas funcionam). Os dados ficam em
+vai para a pasta do usuário, então as atualizações automáticas funcionam). Se a Release só tiver o
+`StudioProjecaoNT.exe`, ele funciona sozinho: coloque numa pasta sua (ex.: `Documentos\StudioProjecaoNT`,
+nunca em "Arquivos de Programas") e crie um atalho na área de trabalho. Os dados ficam em
 `Documentos\StudioProjecaoNT` (ou na pasta antiga, se já existir). Dados antigos: pasta `RECUPERAR-BACKUP`.
 
 **Ligar o PC à nuvem (Painel › Celulares pela internet):**
