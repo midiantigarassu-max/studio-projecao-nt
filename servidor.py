@@ -1684,6 +1684,7 @@ def r_nuvem_salvar(h):
         if chave and not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", chave):
             raise ErroPedido(HTTPStatus.BAD_REQUEST, "Chave inválida (32 a 128 letras, números, - ou _).")
         gravar_cfg("nuvem_chave", chave or None)
+        gravar_cfg("nuvem_chave_recusada", None)
     if "ligada" in dados:
         gravar_cfg("nuvem_ligada", "sim" if dados.get("ligada") else "nao")
     registrar("Nuvem: configuração alterada.")
@@ -1742,6 +1743,41 @@ def r_app_janela(h):
     h.responder_json({"ok": True})
 
 
+def _nuvem_acao(h, fn):
+    h.exigir_este_computador()
+    try:
+        fn(h.ler_json())
+    except RuntimeError as e:
+        raise ErroPedido(getattr(e, "status", 0) if getattr(e, "status", 0) in (400, 401, 403, 404, 409, 429) else 502, str(e))
+    h.responder_json(nuvem.info())
+
+
+def r_nuvem_vincular_senha(h):
+    """Liga este PC à nuvem com a senha de administrador do PC principal."""
+    def fazer(d):
+        nuvem.vincular_com_senha(str(d.get("senha") or ""))
+        registrar("Nuvem: PC ligado com a senha de administrador.")
+    _nuvem_acao(h, fazer)
+
+
+def r_nuvem_aprovar(h):
+    def fazer(d):
+        nuvem.gerenciar_pc("aprovar", str(d.get("pcId") or ""), str(d.get("codigo") or ""))
+        registrar(f"Nuvem: PC aprovado (código {d.get('codigo')}).")
+    _nuvem_acao(h, fazer)
+
+
+def r_nuvem_remover(h):
+    def fazer(d):
+        nuvem.gerenciar_pc("remover", str(d.get("pcId") or ""))
+        registrar("Nuvem: um PC foi desligado da nuvem.")
+    _nuvem_acao(h, fazer)
+
+
+def r_nuvem_assumir(h):
+    _nuvem_acao(h, lambda d: nuvem.assumir())
+
+
 ROTAS = {
     **projecao.ROTAS,
     ("GET", "/api/status"): status,
@@ -1753,6 +1789,10 @@ ROTAS = {
     ("POST", "/api/recuperar/agora"): r_recuperar_agora,
     ("POST", "/api/nuvem"): r_nuvem_salvar,
     ("POST", "/api/nuvem/gerar-chave"): r_nuvem_gerar_chave,
+    ("POST", "/api/nuvem/vincular-senha"): r_nuvem_vincular_senha,
+    ("POST", "/api/nuvem/aprovar"): r_nuvem_aprovar,
+    ("POST", "/api/nuvem/remover"): r_nuvem_remover,
+    ("POST", "/api/nuvem/assumir"): r_nuvem_assumir,
     ("GET", "/api/app/atualizacao"): r_app_atualizacao,
     ("POST", "/api/app/atualizacao/verificar"): r_app_verificar,
     ("POST", "/api/app/atualizacao/instalar"): r_app_instalar,

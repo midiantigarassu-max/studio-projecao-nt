@@ -32,6 +32,12 @@ const TABELAS = [
      texto text not null, criado integer not null, local_id integer unique, da_nuvem integer not null default 0, entregue_pc integer not null default 0)`,
   `create table if not exists presenca (aparelho text primary key, nome text, lista text, visto integer not null, desde integer not null)`,
   `create table if not exists tentativas (ip text not null, janela integer not null, n integer not null, primary key (ip, janela))`,
+  // PCs ligados à nuvem (cada um com o seu token) e pedidos de vínculo
+  `create table if not exists pcs (id text primary key, nome text, token_hash text, aprovado integer not null default 0,
+     codigo text, pedido_em integer, criado integer not null, visto integer, ip text, versao text)`,
+  // Tentativas do PC que falharam (para diagnóstico remoto)
+  `create table if not exists pc_falhas (id integer primary key autoincrement, criado integer not null, ip text, pc_id text,
+     nome text, versao text, motivo text, chave_sha text)`,
 ];
 let tabelasProntas = false;
 
@@ -287,19 +293,141 @@ async function enviarChat({ request, db, pc }) {
   return json({ id: r.id, ...m, criado_em: isoDe(m.criado) }, 201);
 }
 
+// ----------------------------- PCs: vínculo, autenticação e PC principal -----------------------------
+
+const PRINCIPAL_MS = 30000;     // o PC principal "segura" a vez por 30 s depois do último contato
+const PEDIDO_MS = 24 * 3600000; // código de vínculo vale 24 h
+const LETRAS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // sem 0/O e 1/I
+
+function codigoNovo() {
+  const b = crypto.getRandomValues(new Uint8Array(6));
+  return [...b].map((x) => LETRAS[x % LETRAS.length]).join('');
+}
+
+const pcIdValido = (x) => (/^[A-Za-z0-9-]{16,64}$/.test(String(x || '')) ? String(x) : null);
+
+async function registrarFalhaPc(db, request, pcId, motivo, chave) {
+  const ua = request.headers.get('User-Agent') || '';
+  await db.batch([
+    db.prepare('insert into pc_falhas (criado, ip, pc_id, nome, versao, motivo, chave_sha) values (?, ?, ?, ?, ?, ?, ?)')
+      .bind(Date.now(), request.headers.get('CF-Connecting-IP') || '', pcId || '', limpar(request.headers.get('X-PC-Nome'), 40),
+        limpar(ua, 60), motivo, chave ? (await sha256hex(chave)).slice(0, 10) : ''),
+    db.prepare('delete from pc_falhas where id not in (select id from pc_falhas order by id desc limit 100)'),
+  ]);
+}
+
+/** Quem é o PC: token próprio (vinculado) ou a chave mestra CHAVE_PC (instalações antigas). */
+async function autenticarPc(request, db, env) {
+  const m = /^Bearer (.+)$/.exec(request.headers.get('Authorization') || '');
+  const chave = m ? m[1].trim() : '';
+  const pcId = pcIdValido(request.headers.get('X-PC-Id'));
+  if (chave && pcId) {
+    const row = await db.prepare('select * from pcs where id = ? and aprovado = 1 and token_hash is not null').bind(pcId).first();
+    if (row && (await iguais(await sha256hex(chave), row.token_hash))) return { pcId, nome: row.nome };
+  }
+  const mestra = String(env.CHAVE_PC || '').trim();
+  if (chave && mestra.length >= 32 && (await iguais(chave, mestra))) return { pcId: pcId || 'legado', nome: null, mestra: true };
+  await registrarFalhaPc(db, request, pcId, chave ? 'chave' : 'sem-chave', chave);
+  await new Promise((r) => setTimeout(r, 400));
+  const e = new Erro(401, 'Este PC não está ligado à nuvem (chave diferente). Ligue de novo pelo Painel › Celulares pela internet.');
+  e.vincular = true;
+  throw e;
+}
+
+async function lerAdmin(db) { return lerConfig(db, 'admin', null); }
+
+/** O PC pede para se ligar. Sem senha: recebe um código para um PC já ligado aprovar.
+ *  Com a senha de administrador (h = PBKDF2 calculado no PC com o sal da nuvem): liga na hora. */
+async function vincularPc({ request, db }) {
+  const ip = request.headers.get('CF-Connecting-IP') || 'desconhecido';
+  const d = await lerJson(request, 4096);
+  const pcId = pcIdValido(d.pcId);
+  if (!pcId) throw new Erro(400, 'PC inválido.');
+  const nome = limpar(d.nome, 40) || 'PC';
+  const agora = Date.now();
+  const admin = await lerAdmin(db);
+  let row = await db.prepare('select * from pcs where id = ?').bind(pcId).first();
+
+  const entregarToken = async () => {
+    const token = tokenAleatorio();
+    await db.prepare(`insert into pcs (id, nome, token_hash, aprovado, criado, visto, ip, versao) values (?, ?, ?, 1, ?, ?, ?, ?)
+      on conflict(id) do update set nome = excluded.nome, token_hash = excluded.token_hash, aprovado = 1, codigo = null,
+      pedido_em = null, visto = excluded.visto, ip = excluded.ip, versao = excluded.versao`)
+      .bind(pcId, nome, await sha256hex(token), agora, agora, ip, limpar(d.versao, 20)).run();
+    return json({ token, nome });
+  };
+
+  if (d.h) {
+    const janela = Math.floor(agora / JANELA_MS);
+    const t = await db.prepare('insert into tentativas (ip, janela, n) values (?, ?, 1) on conflict(ip, janela) do update set n = n + 1 returning n')
+      .bind(`vinculo:${ip}`, janela).first();
+    const total = await db.prepare("select coalesce(sum(n), 0) as n from tentativas where ip like 'vinculo:%' and janela >= ?").bind(janela - 3).first();
+    if ((t && t.n > 6) || total.n > 30) throw new Erro(429, 'Muitas tentativas. Espere 15 minutos.');
+    if (!admin?.verif) throw new Erro(409, 'Ainda não há senha de administrador na nuvem. Use o código de vínculo.');
+    if (!/^[0-9a-f]{64}$/.test(String(d.h)) || !(await iguais(await sha256hex(String(d.h)), admin.verif))) {
+      await new Promise((r) => setTimeout(r, 600));
+      throw new Erro(401, 'Senha de administrador incorreta (use a do PC principal).');
+    }
+    return entregarToken();
+  }
+
+  // Já aprovado por outro PC e esperando o token? Confere o código e entrega.
+  if (row && row.aprovado === 1 && !row.token_hash) {
+    if (String(d.codigo || '') !== String(row.codigo || '')) throw new Erro(403, 'Código de vínculo diferente.');
+    return entregarToken();
+  }
+  // Pedido novo (ou renovado): o PC mostra o código; um PC já ligado aprova. Um PC que perdeu o token
+  // e pede de novo precisa ser aprovado de novo (o token antigo deixa de valer).
+  const vale = row && row.aprovado === 0 && row.codigo && agora - (row.pedido_em || 0) < PEDIDO_MS;
+  const codigo = vale ? row.codigo : codigoNovo();
+  await db.prepare(`insert into pcs (id, nome, aprovado, codigo, pedido_em, criado, ip, versao) values (?, ?, 0, ?, ?, ?, ?, ?)
+    on conflict(id) do update set nome = excluded.nome, codigo = excluded.codigo, pedido_em = excluded.pedido_em,
+    ip = excluded.ip, versao = excluded.versao, aprovado = 0, token_hash = null`)
+    .bind(pcId, nome, codigo, vale ? row.pedido_em : agora, agora, ip, limpar(d.versao, 20)).run();
+  row = { codigo };
+  return json({ pendente: true, codigo: row.codigo, adminSal: admin?.sal || null, iteracoes: admin?.iteracoes || 200000 });
+}
+
+/** Um PC já ligado aprova, recusa ou desliga outro PC. */
+async function gerenciarPc({ request, db, env }, acao) {
+  const quem = await autenticarPc(request, db, env);
+  const d = await lerJson(request, 4096);
+  const alvo = pcIdValido(d.pcId);
+  if (!alvo) throw new Erro(400, 'PC inválido.');
+  if (acao === 'aprovar') {
+    const r = await db.prepare('update pcs set aprovado = 1, token_hash = null where id = ? and codigo = ? and aprovado = 0')
+      .bind(alvo, String(d.codigo || '')).run();
+    if (!r.meta?.changes) throw new Erro(404, 'Pedido não encontrado (o código mudou?).');
+  } else {
+    if (alvo === quem.pcId) throw new Erro(400, 'Não dá para desligar o próprio PC por aqui.');
+    await db.prepare('delete from pcs where id = ?').bind(alvo).run();
+  }
+  return json({ ok: true });
+}
+
 // ----------------------------- rota do PC -----------------------------
 
 async function sincronizarPc({ request, db, env, pc }) {
-  const chavePc = String(env.CHAVE_PC || '').trim(); // colar no painel às vezes traz espaço/quebra de linha
-  if (chavePc.length < 32) throw new Erro(503, 'Falta o secret CHAVE_PC no Cloudflare (Worker cadastrar-recepcao › Settings › Variables and Secrets).');
-  const m = /^Bearer (.+)$/.exec(request.headers.get('Authorization') || '');
-  if (!m || !(await iguais(m[1].trim(), chavePc))) {
-    await new Promise((r) => setTimeout(r, 400));
-    throw new Erro(401, 'Chave do PC incorreta. Gere/cole a mesma chave no Painel do PC e no Cloudflare.');
-  }
+  const quem = await autenticarPc(request, db, env);
   const d = await lerJson(request, 3 * 1024 * 1024);
   const agora = Date.now();
   const lote = [];
+  const nomePc = limpar(d.pc?.nome, 40) || quem.nome || 'PC';
+  if (quem.pcId !== 'legado') {
+    lote.push(db.prepare('update pcs set visto = ?, ip = ?, versao = ?, nome = ? where id = ?')
+      .bind(agora, request.headers.get('CF-Connecting-IP') || '', limpar(d.pc?.versaoApp, 20), nomePc, quem.pcId));
+  }
+
+  // Só um PC por vez recebe os cadastros: o que estiver ligado (o outro espera e assume sozinho depois)
+  const ativo = await lerConfig(db, 'ativo', null);
+  if (ativo && ativo.pcId !== quem.pcId && agora - ativo.visto < PRINCIPAL_MS && !d.assumir) {
+    if (lote.length) await db.batch(lote);
+    return json({ ok: true, espera: true, ativo: { nome: ativo.nome, vistoHa: Math.round((agora - ativo.visto) / 1000) } });
+  }
+  lote.push(gravarConfig(db, 'ativo', { pcId: quem.pcId, nome: nomePc, visto: agora }));
+  if (d.admin && /^[0-9a-f]{64}$/.test(d.admin.verif || '') && /^[0-9a-f]{8,64}$/.test(d.admin.sal || '')) {
+    lote.push(gravarConfig(db, 'admin', { sal: d.admin.sal, verif: d.admin.verif, iteracoes: Number(d.admin.iteracoes) || 200000 }));
+  }
 
   // 1) O que o PC confirmou ter gravado na vez anterior sai da nuvem
   const confVis = idsValidos(d.confirmar?.visitantes, /^[0-9a-f-]{36}$/);
@@ -347,11 +475,13 @@ async function sincronizarPc({ request, db, env, pc }) {
   await db.batch(lote);
 
   // 5) O que o PC precisa gravar
-  const [vis, cmds, chat, pres] = await db.batch([
+  const [vis, cmds, chat, pres, pedidos, ligados] = await db.batch([
     db.prepare('select * from pendentes order by criado limit 200'),
     db.prepare('select * from comandos order by id limit 200'),
     db.prepare('select * from chat where da_nuvem = 1 and entregue_pc = 0 order by id limit 200'),
     db.prepare('select * from presenca where visto > ?').bind(agora - 30000),
+    db.prepare('select id, nome, codigo, pedido_em from pcs where aprovado = 0 and pedido_em > ? order by pedido_em').bind(agora - PEDIDO_MS),
+    db.prepare('select id, nome, visto, versao from pcs where aprovado = 1 order by visto desc limit 20'),
   ]);
   return json({
     ok: true,
@@ -364,6 +494,9 @@ async function sincronizarPc({ request, db, env, pc }) {
     comandos: cmds.results.map((c) => ({ id: c.id, tipo: c.tipo, dados: JSON.parse(c.dados), criado: c.criado })),
     chat: chat.results.map((m) => ({ id: m.id, aparelho: m.aparelho, autor: m.autor, texto: m.texto, criado: m.criado })),
     presenca: pres.results.map((p) => ({ aparelho: p.aparelho, nome: p.nome, lista: p.lista ? JSON.parse(p.lista) : null, vistoHa: Math.round((agora - p.visto) / 1000) })),
+    pedidos: pedidos.results.map((x) => ({ pcId: x.id, nome: x.nome, codigo: x.codigo, pedidoHa: Math.round((agora - x.pedido_em) / 1000) })),
+    pcs: ligados.results.map((x) => ({ pcId: x.id, nome: x.nome, versao: x.versao, vistoHa: x.visto ? Math.round((agora - x.visto) / 1000) : null, este: x.id === quem.pcId })),
+    principal: true,
   });
 }
 
@@ -385,6 +518,9 @@ export async function onRequest(context) {
     const c = { request, env, db, pc, url };
 
     if (caminho === '/api/pc/sincronizar' && metodo === 'POST') return await sincronizarPc(c);
+    if (caminho === '/api/pc/vincular' && metodo === 'POST') return await vincularPc(c);
+    if (caminho === '/api/pc/aprovar' && metodo === 'POST') return await gerenciarPc(c, 'aprovar');
+    if (caminho === '/api/pc/remover' && metodo === 'POST') return await gerenciarPc(c, 'remover');
     if (caminho === '/api/estado' && metodo === 'GET') return await estado(c);
     if (caminho === '/api/login' && metodo === 'POST') return await login(c);
     if (caminho === '/api/sair' && metodo === 'POST') return await sair(c);
@@ -399,7 +535,7 @@ export async function onRequest(context) {
     if (caminho === '/api/chat' && metodo === 'POST') return await enviarChat(c);
     throw new Erro(404, 'Não encontrado.');
   } catch (e) {
-    if (e instanceof Erro) return json({ erro: e.message }, e.status);
+    if (e instanceof Erro) return json({ erro: e.message, ...(e.vincular ? { vincular: true } : {}) }, e.status);
     console.error(e);
     return json({ erro: 'Erro na nuvem. Tente de novo.' }, 500);
   }
