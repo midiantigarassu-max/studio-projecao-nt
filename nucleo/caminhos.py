@@ -134,11 +134,22 @@ def descobrir_pasta_dados(argv=None):
     for c in _candidatas_comuns():
         if tem_dados(c):
             return c
-    escolhida = _perguntar_pasta()
-    if not escolhida:
-        # Sem escolha: usa uma pasta ao lado do .exe (nunca dentro da pasta temporária do PyInstaller)
-        escolhida = os.path.join(PASTA_EXE, "dados-studio")
-    return escolhida
+    # Instalação nova: pasta padrão nos Documentos (sempre dá para gravar, em qualquer PC).
+    # Dados de uma instalação antiga entram pela pasta RECUPERAR-BACKUP (veja nucleo/recuperar.py).
+    if "--escolher-pasta" in argv:
+        escolhida = _perguntar_pasta()
+        if escolhida:
+            return escolhida
+    return pasta_padrao()
+
+
+def pasta_padrao():
+    casa = os.path.expanduser("~")
+    for docs in (os.path.join(casa, "Documents"), os.path.join(casa, "Documentos"), os.path.join(casa, "OneDrive", "Documentos"),
+                 os.path.join(casa, "OneDrive", "Documents")):
+        if os.path.isdir(docs):
+            return os.path.join(docs, NOME_APP)
+    return os.path.join(casa, NOME_APP)
 
 
 def preparar_pasta_dados(pasta):
