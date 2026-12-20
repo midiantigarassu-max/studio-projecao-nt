@@ -21,12 +21,24 @@ export class ErroApi extends Error {
 let aoSair = () => {};
 export function quandoSessaoExpirar(fn) { aoSair = fn; }
 
+const CHAVE_ADMIN = 'rec-admin-nuvem';
+let tokenAdmin = (() => { try { return sessionStorage.getItem(CHAVE_ADMIN) || ''; } catch { return ''; } })();
+function gravarAdmin(t) {
+  tokenAdmin = t || '';
+  try { if (tokenAdmin) sessionStorage.setItem(CHAVE_ADMIN, tokenAdmin); else sessionStorage.removeItem(CHAVE_ADMIN); } catch { /* sem armazenamento */ }
+}
+export const temAdmin = () => Boolean(tokenAdmin);
+
 async function pedir(caminho, { metodo = 'GET', corpo } = {}) {
   let r;
   try {
     r = await fetch(caminho, {
       method: metodo,
-      headers: { ...(corpo ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      headers: {
+        ...(corpo ? { 'Content-Type': 'application/json' } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(tokenAdmin && caminho.startsWith('/api/admin/') ? { 'X-Admin': tokenAdmin } : {}),
+      },
       body: corpo ? JSON.stringify(corpo) : undefined,
       cache: 'no-store',
     });
@@ -35,7 +47,8 @@ async function pedir(caminho, { metodo = 'GET', corpo } = {}) {
   }
   const dados = await r.json().catch(() => ({}));
   if (!r.ok) {
-    if (r.status === 401 && !caminho.endsWith('/login')) { token = ''; gravar(CHAVE_TOKEN, ''); aoSair(); }
+    if (r.status === 401 && dados.admin) gravarAdmin(''); // só a sessão de administrador acabou
+    else if (r.status === 401 && !caminho.endsWith('/login')) { token = ''; gravar(CHAVE_TOKEN, ''); aoSair(); }
     throw new ErroApi(dados.erro || `Erro ${r.status}`, r.status);
   }
   return dados;
@@ -77,10 +90,40 @@ export async function entrar(senha, info, aparelho) {
   gravar(CHAVE_TOKEN, token);
 }
 
+// ----------------------------- ajustes pelo celular (administrador, só pela nuvem) -----------------------------
+
+function hex(bytes) { return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join(''); }
+
+export const adminEstado = () => pedir('/api/admin/estado');
+
+export async function adminEntrar(senha, aparelho) {
+  const e = await adminEstado();
+  if (!e.possivel) throw new ErroApi('Crie a senha de administrador no PC da projeção primeiro.', 409);
+  const r = await pedir('/api/admin/login', { metodo: 'POST', corpo: { h: await pbkdf2(senha, e.sal, e.iteracoes || 200000), aparelho } });
+  gravarAdmin(r.token);
+}
+
+export async function adminSair() {
+  await pedir('/api/admin/sair', { metodo: 'POST', corpo: {} }).catch(() => {});
+  gravarAdmin('');
+}
+
+export const adminAjustes = () => pedir('/api/admin/ajustes');
+export const adminAjustar = (tipo, dados) => pedir('/api/admin/ajustes', { metodo: 'POST', corpo: { tipo, dados } });
+
+/** Senha nova: o celular cria um sal novo e calcula o PBKDF2 (igual ao PC). A senha não sai do aparelho. */
+export async function adminTrocarSenha(tipo, senha) {
+  if (!crypto?.subtle) throw new ErroApi('Este navegador é antigo demais. Atualize o Chrome/Safari.', 0);
+  const sal = hex(crypto.getRandomValues(new Uint8Array(16)));
+  const hash = await pbkdf2(senha, sal, 200000);
+  return adminAjustar(tipo === 'admin' ? 'senha_admin' : 'senha_recepcao', { sal, hash });
+}
+
 export async function sair() {
   await pedir(LOCAL ? '/api/logout' : '/api/sair', { metodo: 'POST', corpo: {} }).catch(() => {});
   token = '';
   gravar(CHAVE_TOKEN, '');
+  gravarAdmin('');
 }
 
 // ----------------------------- lista -----------------------------
