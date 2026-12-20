@@ -459,6 +459,8 @@ def avisar(tipo="mudou"):
         condicao.notify_all()
     if tipo == "mudou" and projecao.ctx is not None:
         projecao.ao_mudar_recepcao()  # slides ligados à recepção recebem os nomes novos
+    if tipo in ("mudou", "chat", "chat-apagado", "config"):
+        nuvem.acordar()  # manda para a nuvem na hora (celulares pela internet veem em ~1 s)
 
 
 # ----------------------------- Rede e navegadores -----------------------------
@@ -847,12 +849,18 @@ def sessao(h):
 def login(h):
     ip = h.client_address[0]
     checar_tentativas(ip)
-    senha = str(h.ler_json().get("senha", ""))
+    dados = h.ler_json()
+    senha = str(dados.get("senha", ""))
+    nome = " ".join(str(dados.get("nome") or "").split())[:40]
     guardada = ler_cfg("senha_recepcao")
     if guardada is None or confere_senha(senha, guardada):
         acertou_senha(ip)
+        if nome:
+            registrar(f"Recepção (rede da igreja): {nome} entrou ({ip}).")
         return h.responder_json({"token": criar_sessao("recepcao")})
     errou_senha(ip)
+    if nome:
+        registrar(f"Recepção (rede da igreja): senha errada com o nome \"{nome}\" ({ip}).")
     time.sleep(0.8)
     raise ErroPedido(HTTPStatus.UNAUTHORIZED, "Senha incorreta.")
 
@@ -1585,7 +1593,8 @@ def r_presenca(h):
     with trava_presenca:
         antes = presenca.get(aparelho) or {}
         presenca[aparelho] = {"visto": time.time(), "lista": lista_valida(dados.get("lista")), "nome": nome,
-                              "ip": h.client_address[0], "desde": antes.get("desde") or time.time()}
+                              "ip": h.client_address[0], "desde": antes.get("desde") or time.time(),
+                              "ua": str(h.headers.get("User-Agent") or "")[:300]}
     h.responder_json(notificar_situacao())
 
 

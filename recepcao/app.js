@@ -57,6 +57,9 @@ const E = {
 let aparelho = ler('rec-aparelho');
 if (!/^[A-Za-z0-9_-]{6,40}$/.test(aparelho)) { aparelho = api.novoId().replace(/-/g, '').slice(0, 16); gravar('rec-aparelho', aparelho); }
 const nomeAparelho = () => ler('rec-aparelho-nome', '') || 'Celular da recepção';
+// Quem está usando o celular agora: pedido a CADA vez que o site abre (fica só nesta aba do navegador)
+const identificado = () => { try { return sessionStorage.getItem('rec-identificado') === '1'; } catch { return false; } };
+const marcarIdentificado = () => { try { sessionStorage.setItem('rec-identificado', '1'); } catch { /* sem armazenamento */ } };
 
 function mostrarTela(qual) {
   for (const v of ['entrada', 'senha', 'app']) $(`v-${v}`).hidden = v !== qual;
@@ -154,11 +157,28 @@ function renderizarEntrada() {
   rede.className = `selo ${i.pcOnline ? 'selo--verde' : 'selo--cinza'}`;
 }
 
-$('e-entrar').addEventListener('click', () => {
-  if (api.temToken()) return abrirApp();
+/** Tela de entrada: "Seu nome" sempre; a senha só quando ainda não tem sessão guardada. */
+function pedirEntrada({ soNome = false, erro = '' } = {}) {
   mostrarTela('senha');
+  E.soNome = soNome;
+  $('s-campo-senha').hidden = soNome;
+  $('s-titulo').textContent = soNome ? 'Quem está usando?' : 'Entrar na recepção';
+  $('s-sub').textContent = soNome ? 'Escreva o seu nome para continuar (fica registrado no histórico).'
+    : 'Diga quem é você e digite a senha (peça ao responsável pela multimídia).';
+  $('s-entrar').textContent = soNome ? 'Continuar' : 'Entrar';
+  $('s-erro').textContent = erro;
+  $('s-nome').value = '';
+  const ultimo = ler('rec-aparelho-nome', '');
+  $('s-sugestao').hidden = !ultimo;
+  $('s-sugestao').textContent = ultimo ? `Sou ${ultimo}` : '';
   $('s-modo').textContent = api.LOCAL ? 'Conectado pela rede da igreja' : 'Online · os nomes vão pela nuvem';
-  setTimeout(() => $('s-senha').focus(), 50);
+  setTimeout(() => $('s-nome').focus(), 50);
+}
+$('s-sugestao').addEventListener('click', () => { $('s-nome').value = ler('rec-aparelho-nome', ''); (E.soNome ? $('s-entrar') : $('s-senha')).focus(); });
+
+$('e-entrar').addEventListener('click', () => {
+  if (api.temToken() && identificado()) return abrirApp();
+  pedirEntrada({ soNome: api.temToken() });
 });
 
 $('e-compartilhar').addEventListener('click', async () => {
@@ -175,21 +195,33 @@ $('e-compartilhar').addEventListener('click', async () => {
 $('s-voltar').addEventListener('click', () => (api.LOCAL ? null : (mostrarTela('entrada'), renderizarEntrada())));
 $('s-form').addEventListener('submit', async (ev) => {
   ev.preventDefault();
+  const nome = $('s-nome').value.replace(/\s+/g, ' ').trim();
   const senha = $('s-senha').value;
-  if (!senha) { $('s-erro').textContent = 'Digite a senha.'; return; }
+  if (nome.length < 2) { $('s-erro').textContent = 'Escreva o seu nome.'; $('s-nome').focus(); return; }
+  const semSenha = E.soNome || (api.LOCAL && E.info && !E.info.senhaDefinida);
+  if (!semSenha && !senha) { $('s-erro').textContent = 'Digite a senha.'; $('s-senha').focus(); return; }
   $('s-entrar').disabled = true;
+  const rotulo = $('s-entrar').textContent;
   $('s-entrar').textContent = 'Conferindo…';
   $('s-erro').textContent = '';
   try {
-    if (!api.LOCAL) await carregarInfo();
-    await api.entrar(senha, E.info || {}, aparelho);
+    if (E.soNome) {
+      if (api.LOCAL && !api.temToken()) await api.entrar('', E.info || {}, aparelho, nome); // rede da igreja sem senha
+      await api.identificar(nome).catch((e) => { if (e.status !== 0) throw e; }); // sem internet: entra assim mesmo
+    } else {
+      if (!api.LOCAL) await carregarInfo();
+      await api.entrar(senha, E.info || {}, aparelho, nome);
+    }
+    gravar('rec-aparelho-nome', nome);
+    marcarIdentificado();
     $('s-senha').value = '';
     await abrirApp();
   } catch (e) {
-    $('s-erro').textContent = e.status === 0 ? 'Sem conexão. Confira a internet e tente de novo.' : e.message;
+    if (E.soNome && e.status === 401) pedirEntrada({ erro: 'A sessão acabou: digite a senha de novo.' });
+    else $('s-erro').textContent = e.status === 0 ? 'Sem conexão. Confira a internet e tente de novo.' : e.message;
   } finally {
     $('s-entrar').disabled = false;
-    $('s-entrar').textContent = 'Entrar';
+    $('s-entrar').textContent = rotulo;
   }
 });
 
@@ -204,7 +236,7 @@ api.quandoSessaoExpirar(async () => {
       if (!nova) return false;
       try {
         await carregarInfo();
-        await api.entrar(nova, E.info || {}, aparelho);
+        await api.entrar(nova, E.info || {}, aparelho, nomeAparelho());
         avisar('A senha nova da recepção já vale no PC · os outros celulares entram com ela');
         return true;
       } catch { return false; }
@@ -212,7 +244,7 @@ api.quandoSessaoExpirar(async () => {
     reentrando.finally(() => setTimeout(() => { reentrando = null; }, 2000));
   }
   if (await reentrando) return;
-  mostrarTela('senha');
+  pedirEntrada();
   $('s-erro').textContent = 'Sessão expirada (a senha pode ter mudado). Entre novamente.';
 });
 
@@ -554,7 +586,7 @@ function abrirAjustes() {
   const logado = api.temAdmin();
   $('aj-login').hidden = logado;
   $('aj-painel').hidden = !logado;
-  if (logado) carregarAjustes(true);
+  if (logado) { carregarAjustes(true); carregarAparelhos(); }
   else { $('aj-pc').dataset.cor = 'azul'; $('aj-pc').textContent = 'Administrador'; setTimeout(() => $('aj-senha').focus(), 50); }
 }
 
@@ -578,6 +610,62 @@ $('aj-login').addEventListener('submit', async (ev) => {
 });
 
 $('aj-sair').addEventListener('click', async () => { await api.adminSair(); abrirAjustes(); });
+
+// --- Online agora, aparelhos e histórico de 24 h ---
+let secaoAj = 'aparelhos';
+document.querySelectorAll('.aj-secoes button').forEach((b) => b.addEventListener('click', () => {
+  secaoAj = b.dataset.sec;
+  document.querySelectorAll('.aj-secoes button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  for (const k of ['aparelhos', 'historico', 'config']) $(`aj-sec-${k}`).hidden = k !== secaoAj;
+  if (secaoAj !== 'config') carregarAparelhos();
+}));
+
+const haQuanto = (ms) => {
+  const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+  if (s < 60) return 'agora';
+  if (s < 3600) return `há ${Math.round(s / 60)} min`;
+  if (s < 86400) return `há ${Math.round(s / 3600)} h`;
+  return `há ${Math.round(s / 86400)} dia(s)`;
+};
+const horaDe = (ms) => new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+const ALERTA = new Set(['senha_errada', 'admin_errou', 'desconectado', 'ajuste_recusado']);
+
+function renderizarAparelhos(r) {
+  const vazio = (t) => el('li', {}, el('p', { class: 'vazio', texto: t }));
+  $('aj-online').replaceChildren(...(r.online.length ? r.online.map((o) => el('li', {},
+    el('i', { class: 'ponto-on', 'aria-hidden': 'true' }),
+    el('div', { class: 'quem' }, el('b', { texto: `${o.nome || 'Sem nome'}${o.aparelho === aparelho ? ' (você)' : ''}` }),
+      el('span', { texto: [o.tipo, o.via === 'rede' ? 'rede da igreja' : o.cidade, o.lista, `desde ${horaDe(o.desde)}`].filter(Boolean).join(' · ') })),
+  )) : [vazio('Ninguém com a recepção aberta agora.')]));
+  $('aj-n-online').hidden = !r.online.length;
+  $('aj-n-online').textContent = String(r.online.length);
+  $('aj-aparelhos').replaceChildren(...(r.aparelhos.length ? r.aparelhos.map((a) => el('li', {},
+    el('i', { class: a.online ? 'ponto-on' : 'ponto-off', 'aria-hidden': 'true' }),
+    el('div', { class: 'quem' }, el('b', { texto: `${a.nome || 'Sem nome'}${a.aparelho === aparelho ? ' (você)' : ''}` }),
+      el('span', { texto: [a.tipo, [a.cidade, a.operadora].filter(Boolean).join(' · '), a.online ? 'online' : `visto ${haQuanto(a.ultimo)}`,
+        a.conectado ? null : 'saiu'].filter(Boolean).join(' · ') })),
+    a.conectado && a.aparelho !== aparelho ? el('button', {
+      type: 'button', class: 'aj-mini', 'aria-label': `Desconectar ${a.nome || 'aparelho'}`,
+      onclick: async () => {
+        if (!(await confirmar('Desconectar este aparelho?', `${a.nome || 'Este aparelho'} sai da recepção e precisa da senha para entrar de novo.`, 'Desconectar'))) return;
+        try { await api.adminDesconectar(a.aparelho); avisar('Aparelho desconectado'); carregarAparelhos(); } catch (e) { avisar(e.message, { tipo: 'erro' }); }
+      },
+    }, 'Desconectar') : null,
+  )) : [vazio('Nenhum aparelho ainda.')]));
+  $('aj-hist24').replaceChildren(...(r.historico.length ? r.historico.map((h) => el('li', {},
+    el('span', { class: 'hist-hora', texto: horaDe(h.criado) }),
+    el('div', { class: 'quem' },
+      el('b', { class: 'hist-tipo', 'data-alerta': ALERTA.has(h.tipo) || null, texto: `${h.nome || 'Alguém'} ${h.texto}` }),
+      h.detalhe ? el('span', { texto: h.detalhe }) : null),
+  )) : [vazio('Nada nas últimas 24 horas.')]));
+}
+
+let carregandoAparelhos = false;
+async function carregarAparelhos() {
+  if (carregandoAparelhos || !api.temAdmin()) return;
+  carregandoAparelhos = true;
+  try { renderizarAparelhos(await api.adminAparelhos()); } catch (e) { if (!api.temAdmin()) adminCaiu(); } finally { carregandoAparelhos = false; }
+}
 
 function linhaCulto(c = { nome: '', dia: new Date().getDay(), hora: '19:00' }) {
   const dia = el('select', { class: 'entrada entrada--p', 'aria-label': 'Dia da semana' },
@@ -629,15 +717,29 @@ async function carregarAjustes(forcar = false) {
     preencherAjustes(r);
     renderizarHistorico(r);
   } catch (e) {
-    if (!api.temAdmin()) {
-      const nova = valendo(AJ.novaAdm);
-      AJ.novaAdm = null;
-      if (nova) {
-        try { await api.adminEntrar(nova, aparelho); avisar('Senha de administrador nova já vale no PC'); return carregarAjustes(true); } catch { /* pede a senha */ }
-      }
-      abrirAjustes();
-    } else if (e.status !== 0) avisar(e.message, { tipo: 'erro' });
+    if (!api.temAdmin()) adminCaiu();
+    else if (e.status !== 0 && e.status !== 401) avisar(e.message, { tipo: 'erro' });
   }
+}
+
+/** A sessão de administrador caiu. Se foi ESTE celular que trocou a senha de adm, entra de novo sozinho. */
+let reentrandoAdm = null;
+function adminCaiu() {
+  if (!reentrandoAdm) {
+    const nova = valendo(AJ.novaAdm);
+    AJ.novaAdm = null;
+    reentrandoAdm = (async () => {
+      if (nova) {
+        try { await api.adminEntrar(nova, aparelho); avisar('Senha de administrador nova já vale no PC'); return true; } catch { /* pede a senha */ }
+      }
+      return false;
+    })().then((ok) => {
+      setTimeout(() => { reentrandoAdm = null; }, 2000);
+      if (ok) { carregarAjustes(true); carregarAparelhos(); } else abrirAjustes();
+      return ok;
+    });
+  }
+  return reentrandoAdm;
 }
 ['aj-titulo', 'aj-dias', 'aj-idade'].forEach((id) => $(id).addEventListener('input', () => { AJ.editando = true; $('aj-geral-erro').textContent = ''; }));
 $('aj-cultos').addEventListener('input', () => { AJ.editando = true; $('aj-cultos-erro').textContent = ''; });
@@ -731,11 +833,9 @@ $('a-menu').addEventListener('click', () => {
 $('f-fechar').addEventListener('click', () => { $('f-menu').hidden = true; });
 $('f-menu').addEventListener('click', (e) => { if (e.target === $('f-menu')) $('f-menu').hidden = true; });
 $('f-renomear').addEventListener('click', () => {
-  const novo = prompt('Nome deste celular (aparece no Studio):', nomeAparelho());
-  if (novo === null) return;
-  gravar('rec-aparelho-nome', novo.replace(/\s+/g, ' ').trim().slice(0, 40));
-  $('f-aparelho').textContent = nomeAparelho();
-  enviarPresenca();
+  $('f-menu').hidden = true;
+  try { sessionStorage.removeItem('rec-identificado'); } catch { /* sem armazenamento */ }
+  pedirEntrada({ soNome: true });
 });
 $('f-sair').addEventListener('click', async () => {
   $('f-menu').hidden = true;
@@ -757,7 +857,33 @@ async function enviarPresenca() {
 }
 
 let ciclos = [];
+let pararAoVivo = () => {};
+const AO_VIVO = { ligado: false, revs: null };
+
+/** A nuvem avisou que algo mudou: busca só aquilo (lista, chat, ajustes, aparelhos). */
+function aoEvento(ev) {
+  const antes = AO_VIVO.revs;
+  AO_VIVO.revs = ev.revs || {};
+  if (E.info && typeof ev.pcOnline === 'boolean' && E.info.pcOnline !== ev.pcOnline) {
+    E.info.pcOnline = ev.pcOnline;
+    pilula($('a-pilula'));
+    if (E.aba === 'ajustes' && api.temAdmin()) carregarAjustes();
+  }
+  const mudou = (k) => !antes || antes[k] !== AO_VIVO.revs[k];
+  if (!antes) return; // primeira notícia depois de ligar: só guarda (o app acabou de carregar tudo)
+  if (mudou('lista')) carregarLista();
+  if (mudou('chat')) carregarChat();
+  if (E.aba === 'ajustes' && api.temAdmin()) {
+    if (mudou('ajustes')) carregarAjustes();
+    if (mudou('aparelhos')) carregarAparelhos();
+  }
+}
+
 async function abrirApp() {
+  if (!identificado()) {
+    // Sessão guardada, mas a cada vez que abre o site a pessoa diz quem é
+    return pedirEntrada({ soNome: api.temToken() });
+  }
   mostrarTela('app');
   if (!E.lista) {
     const auto = listaGuardada() || (() => { const c = cultoAutomatico(E.info?.cultos); return c ? { tipo: 'culto', culto: c.nome, data: hojeISO() } : null; })();
@@ -769,13 +895,18 @@ async function abrirApp() {
   carregarChat();
   enviarPresenca();
   ciclos.forEach(clearInterval);
+  // Com o "ao vivo" ligado, as atualizações chegam na hora; a busca por tempo fica só de garantia
+  const garantia = (fn, ms) => setInterval(() => { if (!document.hidden && (!AO_VIVO.ligado || Date.now() % (ms * 6) < ms)) fn(); }, ms);
   ciclos = [
-    setInterval(() => { if (!document.hidden) carregarLista(); }, 5000),
-    setInterval(() => { if (!document.hidden) carregarChat(); }, 6000),
+    garantia(carregarLista, api.LOCAL ? 2000 : 5000),
+    garantia(carregarChat, api.LOCAL ? 3000 : 6000),
     setInterval(() => { if (!document.hidden) enviarPresenca(); }, 10000),
     setInterval(() => { if (api.fila().length) sincronizarFila(); }, 10000),
-    setInterval(() => { if (!document.hidden && E.aba === 'ajustes' && api.temAdmin()) carregarAjustes(); }, 5000),
+    garantia(() => { if (E.aba === 'ajustes' && api.temAdmin()) { carregarAjustes(); carregarAparelhos(); } }, 5000),
   ];
+  pararAoVivo();
+  AO_VIVO.revs = null;
+  pararAoVivo = api.ouvir(aoEvento, (ligado) => { AO_VIVO.ligado = ligado; if (!ligado) AO_VIVO.revs = null; });
   $('aba-btn-ajustes').hidden = api.LOCAL; // ajustes pelo celular: só pelo link da internet (nuvem)
 }
 
@@ -789,11 +920,9 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && !$
   document.title = `${E.info?.titulo || 'Recepção'} · Recepção de visitantes`;
   if (api.temToken() && (E.info?.sessao || E.conexao === 'sem')) return abrirApp();
   if (api.LOCAL) {
-    if (E.info && !E.info.senhaDefinida) { await api.entrar('', E.info, aparelho).catch(() => {}); return abrirApp(); }
-    mostrarTela('senha');
     $('s-voltar').hidden = true;
-    $('s-modo').textContent = 'Conectado pela rede da igreja';
-    return;
+    if (E.info && !E.info.senhaDefinida) return pedirEntrada({ soNome: true });
+    return pedirEntrada();
   }
   mostrarTela('entrada');
   renderizarEntrada();

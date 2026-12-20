@@ -55,6 +55,20 @@ O app baixa, confere o arquivo (SHA-256), troca o .exe e reinicia em ~10 s. Para
 
 ---
 
+## 0.00000 Versão 2.0.11: nome ao entrar, aparelhos, histórico e tudo ao vivo
+
+- **"Seu nome" ao entrar:** o celular pede o nome junto com a senha. Quando a sessão já está guardada,
+  a cada vez que o site abre ele pergunta só **"Quem está usando?"** (sem a senha). Vale também pela rede da igreja.
+- **Ajustes › Online:** quem está com a recepção aberta agora (internet e rede da igreja) e os aparelhos que
+  entraram nos últimos 30 dias, com o nome digitado, o tipo do aparelho (ex.: "Android 14 · Chrome") e a cidade
+  aproximada. Botão **Desconectar** tira o aparelho na hora (precisa da senha de novo).
+- **Ajustes › Histórico 24 h:** quem entrou, errou a senha, cadastrou, apagou, finalizou, mudou ajustes; quando
+  o PC ligou e recebeu os cadastros.
+- **Ao vivo:** cadastros, chat, ajustes e quem está online aparecem em ~1 s no PC e nos outros celulares,
+  sem recarregar. Se o "ao vivo" cair, o app continua buscando sozinho a cada poucos segundos.
+- O site **não** consegue saber o nome do dono do aparelho: o nome é sempre o que a pessoa digita.
+  A nuvem não guarda o IP; guarda só a cidade e a operadora aproximadas.
+
 ## 0.0000 Versão 2.0.10: ajustes pelo celular e "pendente"
 
 - **Aba Ajustes no celular** (link da internet): entre com a **senha de administrador** e troque título,

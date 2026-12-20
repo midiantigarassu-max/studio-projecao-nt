@@ -171,3 +171,15 @@ a { color: var(--azul-claro); }
 .folha__caixa { width: 100%; max-width: 520px; display: flex; flex-direction: column; gap: 10px; padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); background: #0b1224; border: 1px solid var(--borda); border-radius: 20px 20px 0 0; }
 .folha__caixa h2 { margin: 0 0 4px; font-size: 18px; }
 .folha__caixa p { margin: 0; color: var(--suave); font-size: 14px; }
+
+/* --- ajustes: partes, online e histórico --- */
+.aj-secoes { width: 100%; }
+.aj-secoes button { flex: 1; position: relative; }
+.aj-secoes .num { margin-left: 4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; font-size: 11px; font-weight: 800;
+  display: inline-flex; align-items: center; justify-content: center; background: #22c55e; color: #05070f; }
+.ponto-on { width: 9px; height: 9px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 3px #22c55e33; flex: none; }
+.ponto-off { width: 9px; height: 9px; border-radius: 50%; background: #475569; flex: none; }
+.aj-mini { min-height: 34px; padding: 0 10px; border-radius: 10px; font-size: 12px; font-weight: 700; border: 1px solid var(--linha);
+  background: transparent; color: var(--suave); white-space: nowrap; }
+.hist-hora { font-size: 12px; color: var(--mudo); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hist-tipo[data-alerta] { color: #fca5a5; }

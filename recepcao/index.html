@@ -65,12 +65,16 @@
     <div style="width:72px;height:72px;border-radius:22px;background:var(--azul-fundo);display:flex;align-items:center;justify-content:center">
       <svg aria-hidden="true" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#93c5fd" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
     </div>
-    <h1 class="titulo" style="font-size:26px">Senha da recepção</h1>
-    <p class="sub" style="max-width:300px">Peça ao responsável pela multimídia. Este celular fica lembrado.</p>
+    <h1 class="titulo" style="font-size:26px" id="s-titulo">Entrar na recepção</h1>
+    <p class="sub" style="max-width:300px" id="s-sub">Diga quem é você e digite a senha (peça ao responsável pela multimídia).</p>
   </div>
   <form class="form" id="s-form" novalidate>
-    <label class="campo"><span style="font-size:14px;font-weight:600;color:#c7d3ea">Senha</span>
+    <label class="campo"><span style="font-size:14px;font-weight:600;color:#c7d3ea">Seu nome</span>
+      <input class="entrada" id="s-nome" maxlength="40" autocomplete="name" autocapitalize="words" placeholder="Ex.: Maria" required></label>
+    <button type="button" class="chip" id="s-sugestao" hidden></button>
+    <label class="campo" id="s-campo-senha"><span style="font-size:14px;font-weight:600;color:#c7d3ea">Senha</span>
       <input class="entrada" id="s-senha" type="password" data-senha="recepcao" autocomplete="current-password" required></label>
+    <p class="sub" style="font-size:12px;margin:0">Por segurança ficam registrados o seu nome, o tipo do aparelho e a cidade aproximada (histórico de 24 h).</p>
     <p class="erro" id="s-erro" role="alert"></p>
     <button type="submit" class="btn btn--grande btn--azul" id="s-entrar">Entrar</button>
   </form>
@@ -204,6 +208,26 @@
     </form>
 
     <div id="aj-painel" hidden style="display:flex;flex-direction:column;gap:14px">
+      <div class="segmento aj-secoes" role="tablist" aria-label="Partes dos ajustes">
+        <button type="button" role="tab" data-sec="aparelhos" aria-pressed="true">Online <span class="num" id="aj-n-online" hidden>0</span></button>
+        <button type="button" role="tab" data-sec="historico" aria-pressed="false">Histórico 24 h</button>
+        <button type="button" role="tab" data-sec="config" aria-pressed="false">Configurar</button>
+      </div>
+
+      <div class="aj-sec" id="aj-sec-aparelhos" style="display:flex;flex-direction:column;gap:12px">
+        <span class="rotulo">Online agora</span>
+        <ul class="cartao lista" id="aj-online"></ul>
+        <span class="rotulo">Aparelhos que entraram (30 dias)</span>
+        <ul class="cartao lista" id="aj-aparelhos"></ul>
+        <p class="sub" style="font-size:12px;margin:0">O nome é o que a pessoa digitou ao entrar. O tipo do aparelho e a cidade vêm do navegador e da internet (aproximados).</p>
+      </div>
+
+      <div class="aj-sec" id="aj-sec-historico" hidden style="display:flex;flex-direction:column;gap:12px">
+        <span class="rotulo">Últimas 24 horas</span>
+        <ul class="cartao lista" id="aj-hist24"></ul>
+      </div>
+
+      <div class="aj-sec" id="aj-sec-config" hidden style="display:flex;flex-direction:column;gap:14px">
       <p class="sub" style="font-size:13px;margin:0" id="aj-explica"></p>
 
       <form class="cartao form aj-card" id="aj-geral" novalidate>
@@ -251,6 +275,7 @@
         <span class="rotulo">Mudanças feitas pelo celular</span>
         <ul class="cartao lista" id="aj-historico"></ul>
       </div>
+      </div>
       <button type="button" class="btn btn--fantasma" id="aj-sair">Sair dos ajustes</button>
     </div>
   </section>
@@ -277,7 +302,7 @@
   <div class="folha__caixa" role="dialog" aria-modal="true" aria-labelledby="f-menu-titulo">
     <h2 id="f-menu-titulo">Opções</h2>
     <p id="f-menu-info"></p>
-    <button type="button" class="btn" id="f-renomear">Nome deste celular: <b id="f-aparelho"></b></button>
+    <button type="button" class="btn" id="f-renomear">Você: <b id="f-aparelho"></b> · trocar</button>
     <a class="btn" id="f-rede" hidden>Abrir pela rede da igreja (Wi-Fi)</a>
     <a class="btn" id="f-nuvem" hidden href="https://cadastrar-recepcao.pages.dev/">Abrir pela internet (nuvem)</a>
     <button type="button" class="btn" id="f-sair">Sair deste celular</button>

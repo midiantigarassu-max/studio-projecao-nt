@@ -21,6 +21,7 @@ variável de ambiente STUDIO_NT_CHAVE_NUVEM) e no Cloudflare como secret CHAVE_P
 
 import hashlib
 import json
+import re
 import socket
 import uuid
 import traceback
@@ -46,6 +47,9 @@ _assumir = {"agora": False}
 _trava = threading.Lock()
 _confirmar = {"visitantes": [], "comandos": [], "chat": []}
 _ajustes = {"resultados": [], "feitos": {}}  # ajustes do celular: resultado a mandar e ids já aplicados
+_acordar = threading.Event()   # a nuvem avisou (ao vivo) que tem coisa nova: sincroniza na hora
+_ao_vivo = {"ligado": False}
+INTERVALO_AO_VIVO = 8          # com o aviso ao vivo ligado, sincroniza sozinho só a cada 8 s (o resto é na hora)
 _ultimo_hash_listas = {"h": None, "em": 0}
 
 
@@ -266,6 +270,39 @@ def verificador_admin():
     return {"sal": sal, "iteracoes": 200_000, "verif": hashlib.sha256(h.encode("ascii")).hexdigest()}
 
 
+def tipo_aparelho(ua):
+    """Mesmo resumo da nuvem: "Android 14 · Chrome" / "iPhone · iOS 17 · Safari"."""
+    ua = ua or ""
+    so = ""
+    for padrao, fmt in ((r"iPhone OS (\d+)", "iPhone · iOS {}"), (r"iPad.*OS (\d+)", "iPad · iPadOS {}"), (r"Android (\d+)", "Android {}")):
+        m = re.search(padrao, ua)
+        if m:
+            so = fmt.format(m.group(1))
+            break
+    if not so:
+        so = "Windows" if "Windows" in ua else "Mac" if "Mac OS X" in ua else "Linux" if "Linux" in ua else ""
+    nav = ("Edge" if re.search(r"EdgA?/", ua) else "Samsung Internet" if "SamsungBrowser" in ua
+           else "Chrome" if re.search(r"CriOS|Chrome/", ua) else "Firefox" if re.search(r"FxiOS|Firefox/", ua)
+           else "Safari" if "Safari/" in ua else "")
+    return " · ".join(x for x in (so, nav) if x) or None
+
+
+def presenca_local():
+    """Celulares abertos pela rede da igreja (Wi-Fi), para Ajustes › Online agora no celular."""
+    agora_s = time.time()
+    with S.trava_presenca:
+        itens = [(k, dict(v)) for k, v in S.presenca.items() if not k.startswith("nuvem:")]
+    saida = []
+    for k, p in itens:
+        if agora_s - (p.get("visto") or 0) > 30:
+            continue
+        l = p.get("lista") or None
+        saida.append({"aparelho": k[:40], "nome": p.get("nome") or "Celular", "tipo": tipo_aparelho(p.get("ua")),
+                      "lista": (("Evento: " if l.get("tipo") == "evento" else "") + str(l.get("culto") or "")) if l else None,
+                      "haS": int(agora_s - (p.get("desde") or agora_s))})
+    return saida[:30]
+
+
 def listas_recentes():
     """Recepção atual (depois do último 'lista nova') de cada lista de ontem para cá."""
     desde = (date.today() - timedelta(days=1)).isoformat()
@@ -328,6 +365,7 @@ def montar_pedido():
         "assumir": _assumir["agora"],
         "confirmar": {k: list(v) for k, v in _confirmar.items()},
         "ajustesResultado": list(_ajustes["resultados"]),
+        "presencaLocal": _seguro("presencaLocal", presenca_local, []),
     }
     # A lista completa só vai quando mudou (ou a cada minuto, por garantia)
     if listas is not None and (h != _ultimo_hash_listas["h"] or time.time() - _ultimo_hash_listas["em"] > 60):
@@ -477,6 +515,8 @@ def rotina():
                 time.sleep(min(60, INTERVALO * 3))
                 continue
         try:
+            if os.environ.get("STUDIO_NT_DEBUG_NUVEM"):
+                S.registrar("Nuvem (debug): sincronizando")
             nomes, recebeu = sincronizar(segredo)
             if nomes:
                 with _trava:
@@ -495,7 +535,10 @@ def rotina():
             with _trava:
                 estado.update(online=True, erro="", ultimaOk=time.time(), desde=estado["desde"] or time.time())
             falhas, primeira, offline_desde = 0, False, time.time()
-            time.sleep(INTERVALO_RAPIDO if recebeu else INTERVALO)
+            esperar = INTERVALO_RAPIDO if recebeu else (INTERVALO_AO_VIVO if _ao_vivo["ligado"] else INTERVALO)
+            if _acordar.wait(esperar) and not recebeu:
+                time.sleep(0.3)  # junta avisos que chegam quase juntos
+            _acordar.clear()
         except Exception as e:
             if getattr(e, "vincular", False):
                 # A nuvem não reconhece mais esta chave/token: passa a pedir vínculo (mostra o código no Painel)
@@ -519,7 +562,54 @@ def rotina():
             time.sleep(min(60, INTERVALO * (2 ** min(falhas - 1, 4))))
 
 
+def acordar():
+    """Algo mudou aqui no PC (cadastro, chat, ajuste): sincroniza já, sem esperar a próxima volta."""
+    _acordar.set()
+
+
+def ouvir():
+    """Ligação ao vivo com a nuvem (/api/pc/eventos): quando um celular cadastra, apaga, escreve no chat ou muda
+    um ajuste, a nuvem avisa e o PC sincroniza na hora (em vez de esperar a próxima volta)."""
+    ultimo = None
+    while True:
+        segredo, _ = credencial() if S and ligada() else (None, None)
+        if not segredo:
+            _ao_vivo["ligado"] = False
+            time.sleep(5)
+            continue
+        base = (_endereco_ok["url"] or endereco()).rstrip("/")
+        req = urllib.request.Request(base + "/api/pc/eventos", headers={**_cabecalhos(segredo), "Accept": "text/event-stream"})
+        contexto = ssl.create_default_context() if base.startswith("https://") else None
+        try:
+            with urllib.request.urlopen(req, timeout=30, context=contexto) as r:
+                if not _ao_vivo["ligado"]:
+                    S.registrar("Nuvem: aviso ao vivo ligado (celulares chegam na hora).")
+                _ao_vivo["ligado"] = True
+                for linha in r:
+                    if not linha.startswith(b"data:"):
+                        continue
+                    try:
+                        rev = int((json.loads(linha[5:].decode("utf-8")).get("revs") or {}).get("pc") or 0)
+                    except (ValueError, TypeError):
+                        continue
+                    if ultimo is not None and rev != ultimo:
+                        _acordar.set()
+                        if os.environ.get("STUDIO_NT_DEBUG_NUVEM"):
+                            S.registrar(f"Nuvem (debug): aviso ao vivo rev pc {ultimo} -> {rev}")
+                    ultimo = rev
+            # a nuvem fecha a cada ~25 s: reconecta na hora
+        except urllib.error.HTTPError as e:
+            _ao_vivo["ligado"] = False
+            time.sleep(60 if e.code == 404 else 10)  # nuvem antiga (sem ao vivo) ou PC ainda não ligado
+        except Exception as e:
+            if _ao_vivo["ligado"]:
+                S.registrar(f"Nuvem: aviso ao vivo caiu ({e.__class__.__name__}); tentando de novo.")
+            _ao_vivo["ligado"] = False
+            time.sleep(5)
+
+
 def iniciar(modulo_servidor):
     global S
     S = modulo_servidor
     threading.Thread(target=rotina, daemon=True, name="nuvem").start()
+    threading.Thread(target=ouvir, daemon=True, name="nuvem-ao-vivo").start()

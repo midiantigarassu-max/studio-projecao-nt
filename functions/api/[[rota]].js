@@ -40,6 +40,14 @@ const TABELAS = [
   `create table if not exists ajustes (id integer primary key autoincrement, tipo text not null, dados text not null,
      resumo text not null, estado text not null default 'pendente', mensagem text, aparelho text, criado integer not null, aplicado integer)`,
   `create table if not exists sessoes_admin (hash text primary key, versao text not null, aparelho text, criado integer not null, expira integer not null)`,
+  // Aparelhos que entraram (nome que a pessoa digitou + tipo do aparelho + cidade aproximada), histórico de 24 h
+  // e contadores de mudança (para avisar celulares e PC na hora, sem ficar perguntando)
+  `create table if not exists aparelhos (aparelho text primary key, nome text, tipo text, cidade text, operadora text,
+     primeiro integer not null, ultimo integer not null)`,
+  `create table if not exists historico (id integer primary key autoincrement, criado integer not null, tipo text not null,
+     aparelho text, nome text, detalhe text)`,
+  `create index if not exists historico_criado on historico (criado)`,
+  `create table if not exists revs (chave text primary key, n integer not null)`,
   // Tentativas do PC que falharam (para diagnóstico remoto)
   `create table if not exists pc_falhas (id integer primary key autoincrement, criado integer not null, ip text, pc_id text,
      nome text, versao text, motivo text, chave_sha text)`,
@@ -139,6 +147,96 @@ function idsValidos(lista, re) {
 const marcas = (n) => Array(n).fill('?').join(',');
 const isoDe = (ms) => new Date(ms).toISOString();
 
+// ----------------------------- ao vivo, aparelhos e histórico -----------------------------
+
+const HISTORICO_MS = DIA;            // histórico: últimas 24 h
+const APARELHO_GUARDAR_MS = 30 * DIA;
+const SSE_VOLTAS = 25;              // cada ligação ao vivo dura ~25 s (limite de consultas por chamada) e reconecta
+const ONLINE_MS = 30000;
+
+/** Avisa quem está ouvindo (/api/eventos e /api/pc/eventos) que algo mudou. */
+const marcar = (db, ...chaves) => chaves.map((c) => db.prepare(
+  'insert into revs (chave, n) values (?, 1) on conflict(chave) do update set n = n + 1').bind(c));
+
+const historico = (db, tipo, aparelho, nome, detalhe) => db.prepare(
+  'insert into historico (criado, tipo, aparelho, nome, detalhe) values (?, ?, ?, ?, ?)')
+  .bind(Date.now(), tipo, aparelho || null, limpar(nome, 40) || null, limpar(detalhe, 160) || null);
+
+const nomeValido = (n) => {
+  const nome = limpar(n, 40);
+  if (nome.length < 2) throw new Erro(400, 'Escreva o seu nome.');
+  return nome;
+};
+
+/** "Android 14 · Galaxy A15 · Chrome" — do que o navegador informa (o nome da pessoa ele NÃO informa). */
+function tipoAparelho(request, info) {
+  const ua = request.headers.get('User-Agent') || '';
+  const i = info && typeof info === 'object' ? info : {};
+  let so = '';
+  let m;
+  if ((m = /iPhone OS (\d+)/.exec(ua))) so = `iPhone · iOS ${m[1]}`;
+  else if ((m = /iPad.*OS (\d+)/.exec(ua))) so = `iPad · iPadOS ${m[1]}`;
+  else if ((m = /Android (\d+)/.exec(ua))) so = `Android ${m[1]}`;
+  else if (/Windows/.test(ua)) so = 'Windows';
+  else if (/Mac OS X/.test(ua)) so = 'Mac';
+  else if (/Linux/.test(ua)) so = 'Linux';
+  const modelo = limpar(i.modelo, 40) || ((m = /Android [\d.]+; ([^;)]+)\)/.exec(ua)) && m[1] !== 'K' ? limpar(m[1], 40) : '');
+  const nav = /EdgA?\//.test(ua) ? 'Edge' : /SamsungBrowser/.test(ua) ? 'Samsung Internet' : /CriOS|Chrome\//.test(ua) ? 'Chrome'
+    : /FxiOS|Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : '';
+  return [so, modelo, nav].filter(Boolean).join(' · ') || 'Aparelho desconhecido';
+}
+
+function localDe(request) {
+  const cf = request.cf || {};
+  return {
+    cidade: [cf.city, cf.regionCode || cf.region].filter(Boolean).join(' - ') || null,
+    operadora: limpar(cf.asOrganization, 60) || null,
+  };
+}
+
+const guardarAparelho = (db, request, aparelho, nome, info) => {
+  const agora = Date.now();
+  const l = localDe(request);
+  return db.prepare(`insert into aparelhos (aparelho, nome, tipo, cidade, operadora, primeiro, ultimo) values (?, ?, ?, ?, ?, ?, ?)
+    on conflict(aparelho) do update set nome = coalesce(excluded.nome, aparelhos.nome), tipo = excluded.tipo,
+    cidade = coalesce(excluded.cidade, aparelhos.cidade), operadora = coalesce(excluded.operadora, aparelhos.operadora), ultimo = excluded.ultimo`)
+    .bind(aparelho, nome || null, tipoAparelho(request, info), l.cidade, l.operadora, agora, agora);
+};
+
+/** Fluxo ao vivo (Server-Sent Events): manda os contadores quando mudam e se o PC está ligado. */
+function aoVivo(db, verificar = null) {
+  const { readable, writable } = new TransformStream();
+  const w = writable.getWriter();
+  const enc = new TextEncoder();
+  const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
+  (async () => {
+    let antes = '';
+    try {
+      await w.write(enc.encode('retry: 1000\n\n'));
+      for (let i = 0; i < SSE_VOLTAS; i += 1) {
+        const linhas = (await db.prepare(
+          "select chave, n, null as valor from revs union all select 'ativo', 0, valor from config where chave = 'ativo'").all()).results;
+        const revs = {};
+        let ativo = null;
+        for (const l of linhas) {
+          if (l.chave === 'ativo' && l.valor) { try { ativo = JSON.parse(l.valor); } catch { ativo = null; } } else revs[l.chave] = l.n;
+        }
+        // De vez em quando confere se a sessão deste celular continua valendo (desconectado pelo administrador)
+        if (verificar && i % 3 === 2 && !(await verificar())) { await w.write(enc.encode('data: {"sair":true}\n\n')); break; }
+        const msg = { revs, pcOnline: Boolean(ativo && Date.now() - ativo.visto < PC_ONLINE_MS) };
+        const txt = JSON.stringify(msg);
+        if (txt !== antes) { await w.write(enc.encode(`data: ${txt}\n\n`)); antes = txt; } else if (i % 10 === 9) await w.write(enc.encode(': ping\n\n'));
+        await dormir(1000);
+      }
+    } catch { /* o celular fechou a conexão */ } finally {
+      try { await w.close(); } catch { /* já fechado */ }
+    }
+  })();
+  return new Response(readable, {
+    headers: { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' },
+  });
+}
+
 // ----------------------------- rotas dos celulares -----------------------------
 
 async function estado({ request, db, pc }) {
@@ -170,34 +268,71 @@ async function login({ request, db, pc }) {
   if (t && t.n > TENTATIVAS_MAX) throw new Erro(429, 'Muitas tentativas. Espere 15 minutos.');
   if (!pc?.senha?.verif) throw new Erro(409, 'A senha da recepção ainda não chegou na nuvem: abra o programa no PC da projeção.');
   const dados = await lerJson(request, 4096);
+  const nome = nomeValido(dados.nome);
+  const aparelho = aparelhoValido(dados.aparelho);
   const h = String(dados.h || '');
   if (!/^[0-9a-f]{64}$/.test(h) || !(await iguais(await sha256hex(h), pc.senha.verif))) {
+    const l = localDe(request);
+    await db.batch([historico(db, 'senha_errada', aparelho, nome, [tipoAparelho(request, dados.info), l.cidade].filter(Boolean).join(' · ')),
+      ...marcar(db, 'aparelhos')]);
     await new Promise((r) => setTimeout(r, 600));
     throw new Erro(401, 'Senha incorreta.');
   }
   const token = tokenAleatorio();
-  await db.prepare('insert into sessoes (hash, aparelho, versao, criado, expira) values (?, ?, ?, ?, ?)')
-    .bind(await sha256hex(token), aparelhoValido(dados.aparelho), versaoSenha(pc), Date.now(), Date.now() + SESSAO_MS).run();
+  await db.batch([
+    db.prepare('insert into sessoes (hash, aparelho, versao, criado, expira) values (?, ?, ?, ?, ?)')
+      .bind(await sha256hex(token), aparelho, versaoSenha(pc), Date.now(), Date.now() + SESSAO_MS),
+    guardarAparelho(db, request, aparelho, nome, dados.info),
+    historico(db, 'entrou', aparelho, nome, [tipoAparelho(request, dados.info), localDe(request).cidade].filter(Boolean).join(' · ')),
+    ...marcar(db, 'aparelhos'),
+  ]);
   return json({ token });
 }
 
 async function sair({ request, db, pc }) {
   const s = await sessao(request, db, pc);
-  if (s) await db.prepare('delete from sessoes where hash = ?').bind(s.hash).run();
+  if (s) {
+    const a = await db.prepare('select nome from aparelhos where aparelho = ?').bind(s.aparelho).first();
+    await db.batch([db.prepare('delete from sessoes where hash = ?').bind(s.hash),
+      db.prepare('delete from presenca where aparelho = ?').bind(s.aparelho),
+      historico(db, 'saiu', s.aparelho, a?.nome, null), ...marcar(db, 'aparelhos')]);
+  }
+  return json({ ok: true });
+}
+
+/** Já tinha entrado antes (sessão guardada): a cada vez que abre o site, diz quem está usando agora. */
+async function identificar({ request, db, pc }) {
+  const s = await exigirSessao(request, db, pc);
+  const d = await lerJson(request, 4096);
+  const nome = nomeValido(d.nome);
+  await db.batch([guardarAparelho(db, request, s.aparelho, nome, d.info),
+    historico(db, 'entrou', s.aparelho, nome, [tipoAparelho(request, d.info), localDe(request).cidade, 'já conectado'].filter(Boolean).join(' · ')),
+    ...marcar(db, 'aparelhos')]);
   return json({ ok: true });
 }
 
 async function presenca({ request, db, pc }) {
-  await exigirSessao(request, db, pc);
+  const s = await exigirSessao(request, db, pc);
   const d = await lerJson(request, 4096);
-  const aparelho = aparelhoValido(d.aparelho);
+  const aparelho = s.aparelho && s.aparelho !== 'desconhecido' ? s.aparelho : aparelhoValido(d.aparelho);
   let lista = null;
   try { lista = d.lista ? lerLista(d.lista) : null; } catch { lista = null; }
-  await db.prepare(`insert into presenca (aparelho, nome, lista, visto, desde) values (?, ?, ?, ?, ?)
-    on conflict(aparelho) do update set nome = excluded.nome, lista = excluded.lista, visto = excluded.visto`)
-    .bind(aparelho, limpar(d.nome, 40) || 'Celular', lista ? JSON.stringify(lista) : null, Date.now(), Date.now()).run();
+  const nome = limpar(d.nome, 40) || 'Celular';
+  const listaTxt = lista ? JSON.stringify(lista) : null;
+  const antes = await db.prepare('select nome, lista, visto from presenca where aparelho = ?').bind(aparelho).first();
+  const mudou = !antes || Date.now() - antes.visto > ONLINE_MS || antes.nome !== nome || antes.lista !== listaTxt;
+  await db.batch([
+    db.prepare(`insert into presenca (aparelho, nome, lista, visto, desde) values (?, ?, ?, ?, ?)
+      on conflict(aparelho) do update set nome = excluded.nome, lista = excluded.lista, visto = excluded.visto,
+      desde = case when presenca.visto < ? then excluded.desde else presenca.desde end`)
+      .bind(aparelho, nome, listaTxt, Date.now(), Date.now(), Date.now() - ONLINE_MS),
+    db.prepare('update aparelhos set ultimo = ? where aparelho = ?').bind(Date.now(), aparelho),
+    ...(mudou ? marcar(db, 'aparelhos') : []),
+  ]);
   return json({ ok: true, pcOnline: Boolean(pc?.visto && Date.now() - pc.visto < PC_ONLINE_MS) });
 }
+
+const nomeDoAparelho = async (db, aparelho) => (await db.prepare('select nome from aparelhos where aparelho = ?').bind(aparelho).first())?.nome || null;
 
 /** Lista do celular: o que já está no PC (cópia) + o que está na nuvem esperando o PC. */
 async function listarVisitantes({ request, db, pc, url }) {
@@ -244,23 +379,33 @@ async function cadastrar({ request, db, pc }) {
   const total = await db.prepare('select count(*) as n from pendentes').first();
   if (total.n > 5000) throw new Erro(503, 'A nuvem está cheia de cadastros esperando o PC. Ligue o programa no PC da projeção.');
   const criado = Date.now();
-  await db.prepare(`insert or ignore into pendentes (id, lista, tipo, culto, data, nome_completo, idade, classificacao, telefone, anonimo, aparelho, criado)
+  const r = await db.prepare(`insert or ignore into pendentes (id, lista, tipo, culto, data, nome_completo, idade, classificacao, telefone, anonimo, aparelho, criado)
     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     .bind(id, lista.chave, lista.tipo, lista.culto, lista.data, nome, idade, classificacao, telefone, anonimo, s.aparelho, criado).run();
+  if (r.meta?.changes) {
+    await db.batch([historico(db, 'cadastrou', s.aparelho, await nomeDoAparelho(db, s.aparelho), `${anonimo ? 'Visitante anônimo' : nome} · ${lista.culto}`),
+      ...marcar(db, 'lista', 'pc', 'aparelhos')]);
+  }
   return json({ id, nome_completo: nome, idade, classificacao, telefone, anonimo, criado, onde: 'nuvem' }, 201);
 }
 
 async function apagar({ request, db, pc, id }) {
-  await exigirSessao(request, db, pc);
-  const p = await db.prepare('select lista from pendentes where id = ?').bind(id).first();
+  const s = await exigirSessao(request, db, pc);
+  const p = await db.prepare('select lista, nome_completo, anonimo from pendentes where id = ?').bind(id).first();
+  let quem = p ? (p.anonimo ? 'Visitante anônimo' : p.nome_completo) : null;
+  const lote = [];
   if (p) {
-    await db.prepare('delete from pendentes where id = ?').bind(id).run(); // ainda não tinha ido para o PC
+    lote.push(db.prepare('delete from pendentes where id = ?').bind(id)); // ainda não tinha ido para o PC
   } else {
     const listas = await lerConfig(db, 'listas', {});
     const chave = Object.keys(listas).find((k) => listas[k].itens.some((v) => v.id === id)) || null;
-    await db.prepare('insert into comandos (tipo, lista, dados, criado) values (?, ?, ?, ?)')
-      .bind('apagar', chave, JSON.stringify({ id }), Date.now()).run();
+    const v = chave ? listas[chave].itens.find((x) => x.id === id) : null;
+    quem = v ? (v.anonimo ? 'Visitante anônimo' : v.nome_completo) : null;
+    lote.push(db.prepare('insert into comandos (tipo, lista, dados, criado) values (?, ?, ?, ?)')
+      .bind('apagar', chave, JSON.stringify({ id }), Date.now()));
   }
+  lote.push(historico(db, 'apagou', s.aparelho, await nomeDoAparelho(db, s.aparelho), quem || 'cadastro'), ...marcar(db, 'lista', 'pc', 'aparelhos'));
+  await db.batch(lote);
   return json({ ok: true });
 }
 
@@ -270,8 +415,13 @@ async function comandoLista({ request, db, pc }, tipo) {
   const lista = lerLista(d.lista || d);
   const dados = { lista: { tipo: lista.tipo, culto: lista.culto, data: lista.data } };
   if (tipo === 'finalizar') dados.finalizada = d.finalizada !== false;
-  await db.prepare('insert into comandos (tipo, lista, dados, criado) values (?, ?, ?, ?)')
-    .bind(tipo, lista.chave, JSON.stringify(dados), Date.now()).run();
+  const s = await sessao(request, db, pc);
+  const acao = tipo === 'nova' ? 'lista_nova' : (dados.finalizada ? 'finalizou' : 'reabriu');
+  await db.batch([
+    db.prepare('insert into comandos (tipo, lista, dados, criado) values (?, ?, ?, ?)').bind(tipo, lista.chave, JSON.stringify(dados), Date.now()),
+    historico(db, acao, s?.aparelho, s ? await nomeDoAparelho(db, s.aparelho) : null, lista.culto),
+    ...marcar(db, 'lista', 'pc', 'aparelhos'),
+  ]);
   return json({ ok: true });
 }
 
@@ -293,9 +443,12 @@ async function enviarChat({ request, db, pc }) {
   if (!texto) throw new Erro(400, 'Escreva a mensagem.');
   if (texto.length > 1000) throw new Erro(400, 'Mensagem grande demais (máximo 1000 letras).');
   const m = { origem: 'recepcao', aparelho: aparelhoValido(d.aparelho || s.aparelho), autor: limpar(d.autor, 40) || 'Recepção', texto, criado: Date.now() };
-  const r = await db.prepare('insert into chat (origem, aparelho, autor, texto, criado, da_nuvem) values (?, ?, ?, ?, ?, 1) returning id')
-    .bind(m.origem, m.aparelho, m.autor, m.texto, m.criado).first();
-  return json({ id: r.id, ...m, criado_em: isoDe(m.criado) }, 201);
+  const [r] = await db.batch([
+    db.prepare('insert into chat (origem, aparelho, autor, texto, criado, da_nuvem) values (?, ?, ?, ?, ?, 1) returning id')
+      .bind(m.origem, m.aparelho, m.autor, m.texto, m.criado),
+    ...marcar(db, 'chat', 'pc'),
+  ]);
+  return json({ id: r.results[0]?.id, ...m, criado_em: isoDe(m.criado) }, 201);
 }
 
 // ----------------------------- ajustes pelo celular (administrador) -----------------------------
@@ -350,14 +503,20 @@ async function adminLogin({ request, db, pc }) {
   if (!admin?.verif) throw new Erro(409, 'Crie a senha de administrador no PC da projeção primeiro.');
   const d = await lerJson(request, 4096);
   const h = String(d.h || '');
+  const rec = await sessao(request, db, pc);
+  const quem = rec ? await nomeDoAparelho(db, rec.aparelho) : null;
   if (!/^[0-9a-f]{64}$/.test(h) || !(await iguais(await sha256hex(h), admin.verif))) {
+    await db.batch([historico(db, 'admin_errou', rec?.aparelho, quem, localDe(request).cidade), ...marcar(db, 'aparelhos')]);
     await new Promise((r) => setTimeout(r, 700));
     throw new Erro(401, 'Senha de administrador incorreta.');
   }
-  await db.prepare('delete from tentativas where ip = ? and janela = ?').bind(`admin:${ip}`, janela).run();
   const token = tokenAleatorio();
-  await db.prepare('insert into sessoes_admin (hash, versao, aparelho, criado, expira) values (?, ?, ?, ?, ?)')
-    .bind(await sha256hex(token), versaoAdmin(admin), aparelhoValido(d.aparelho), Date.now(), Date.now() + ADMIN_SESSAO_MS).run();
+  await db.batch([
+    db.prepare('delete from tentativas where ip = ? and janela = ?').bind(`admin:${ip}`, janela),
+    db.prepare('insert into sessoes_admin (hash, versao, aparelho, criado, expira) values (?, ?, ?, ?, ?)')
+      .bind(await sha256hex(token), versaoAdmin(admin), rec?.aparelho || aparelhoValido(d.aparelho), Date.now(), Date.now() + ADMIN_SESSAO_MS),
+    historico(db, 'admin_entrou', rec?.aparelho, quem, null), ...marcar(db, 'aparelhos'),
+  ]);
   return json({ token, expiraEm: Date.now() + ADMIN_SESSAO_MS });
 }
 
@@ -434,8 +593,75 @@ async function adminAjustar({ request, db, pc }) {
     db.prepare("update ajustes set estado = 'substituido', dados = '{}', aplicado = ? where tipo = ? and estado = 'pendente'").bind(agora, tipo),
     db.prepare('insert into ajustes (tipo, dados, resumo, aparelho, criado) values (?, ?, ?, ?, ?) returning id')
       .bind(tipo, JSON.stringify(dados), resumo, s.aparelho || '', agora),
+    historico(db, 'ajuste', s.aparelho, await nomeDoAparelho(db, s.aparelho), resumo),
+    ...marcar(db, 'ajustes', 'pc', 'aparelhos'),
   ]);
   return json({ ok: true, id: r.results[0]?.id, estado: 'pendente', pcOnline: Boolean(pc?.visto && agora - pc.visto < PC_ONLINE_MS) }, 201);
+}
+
+const TEXTO_HIST = {
+  entrou: 'entrou', saiu: 'saiu', senha_errada: 'errou a senha da recepção', cadastrou: 'cadastrou', apagou: 'apagou',
+  finalizou: 'finalizou a recepção', reabriu: 'reabriu a recepção', lista_nova: 'começou uma lista nova',
+  admin_entrou: 'entrou nos ajustes', admin_errou: 'errou a senha de administrador', ajuste: 'mudou um ajuste',
+  ajuste_aplicado: 'aplicou um ajuste', ajuste_recusado: 'recusou um ajuste', desconectado: 'foi desconectado',
+  pc_ligou: 'ligou', chegaram_pc: 'recebeu',
+};
+const DO_PC = new Set(['ajuste_aplicado', 'ajuste_recusado', 'pc_ligou', 'chegaram_pc']);
+
+/** Ajustes › Aparelhos: quem está online agora, todos os aparelhos que entraram e o histórico de 24 h. */
+async function adminAparelhos({ request, db, pc }) {
+  await exigirAdmin(request, db, pc);
+  const agora = Date.now();
+  const [aps, pres, sess, hist] = await db.batch([
+    db.prepare('select * from aparelhos where ultimo > ? order by ultimo desc limit 100').bind(agora - APARELHO_GUARDAR_MS),
+    db.prepare('select * from presenca where visto > ?').bind(agora - ONLINE_MS),
+    db.prepare('select aparelho, count(*) as n from sessoes where expira > ? group by aparelho').bind(agora),
+    db.prepare('select * from historico where criado > ? order by id desc limit 300').bind(agora - HISTORICO_MS),
+  ]);
+  const online = new Map(pres.results.map((p) => [p.aparelho, p]));
+  const conectado = new Set(sess.results.map((x) => x.aparelho));
+  const listaDe = (t) => { try { const l = JSON.parse(t); return l ? `${l.tipo === 'evento' ? 'Evento: ' : ''}${l.culto}` : null; } catch { return null; } };
+  const locais = (pc?.presencaLocal || []).filter(() => pc?.visto && agora - pc.visto < PC_ONLINE_MS);
+  return json({
+    agora,
+    pcOnline: Boolean(pc?.visto && agora - pc.visto < PC_ONLINE_MS),
+    online: [
+      ...pres.results.map((p) => {
+        const a = aps.results.find((x) => x.aparelho === p.aparelho);
+        return { aparelho: p.aparelho, nome: a?.nome || p.nome, tipo: a?.tipo || null, cidade: a?.cidade || null,
+          lista: listaDe(p.lista), desde: p.desde, via: 'internet' };
+      }),
+      ...locais.map((p) => ({ aparelho: `rede:${p.aparelho}`, nome: p.nome, tipo: p.tipo || null, cidade: 'Rede da igreja',
+        lista: p.lista || null, desde: agora - (p.haS || 0) * 1000, via: 'rede' })),
+    ],
+    aparelhos: aps.results.map((a) => ({ aparelho: a.aparelho, nome: a.nome, tipo: a.tipo, cidade: a.cidade, operadora: a.operadora,
+      primeiro: a.primeiro, ultimo: a.ultimo, online: online.has(a.aparelho), conectado: conectado.has(a.aparelho) })),
+    historico: hist.results.map((h) => ({ id: h.id, criado: h.criado, tipo: h.tipo, texto: TEXTO_HIST[h.tipo] || h.tipo,
+      nome: DO_PC.has(h.tipo) ? `PC ${h.nome || ''}`.trim() : h.nome, aparelho: h.aparelho, detalhe: h.detalhe })),
+  });
+}
+
+/** Tira um aparelho da recepção (e dos ajustes): ele precisa da senha de novo. */
+async function adminDesconectar({ request, db, pc }) {
+  const s = await exigirAdmin(request, db, pc);
+  const d = await lerJson(request, 4096);
+  const alvo = aparelhoValido(d.aparelho);
+  if (alvo === 'desconhecido') throw new Erro(400, 'Aparelho inválido.');
+  if (alvo === s.aparelho) throw new Erro(400, 'Este é o seu aparelho: use "Sair deste celular" no menu.');
+  const nome = await nomeDoAparelho(db, alvo);
+  await db.batch([
+    db.prepare('delete from sessoes where aparelho = ?').bind(alvo),
+    db.prepare('delete from sessoes_admin where aparelho = ?').bind(alvo),
+    db.prepare('delete from presenca where aparelho = ?').bind(alvo),
+    historico(db, 'desconectado', alvo, nome, `pelo administrador ${(await nomeDoAparelho(db, s.aparelho)) || ''}`.trim()),
+    ...marcar(db, 'aparelhos'),
+  ]);
+  return json({ ok: true });
+}
+
+async function eventosCelular({ request, db, pc }) {
+  const s = await exigirSessao(request, db, pc);
+  return aoVivo(db, async () => Boolean(await db.prepare('select 1 as ok from sessoes where hash = ? and expira > ?').bind(s.hash, Date.now()).first()));
 }
 
 // ----------------------------- PCs: vínculo, autenticação e PC principal -----------------------------
@@ -572,6 +798,7 @@ async function sincronizarPc({ request, db, env, pc }) {
     if (lote.length) await db.batch(lote);
     return json({ ok: true, espera: true, ativo: { nome: ativo.nome, vistoHa: Math.round((agora - ativo.visto) / 1000) } });
   }
+  if (!ativo || agora - ativo.visto > PC_ONLINE_MS) lote.push(historico(db, 'pc_ligou', null, nomePc, limpar(d.pc?.versaoApp, 20)), ...marcar(db, 'aparelhos'));
   lote.push(gravarConfig(db, 'ativo', { pcId: quem.pcId, nome: nomePc, visto: agora }));
   if (d.admin && /^[0-9a-f]{64}$/.test(d.admin.verif || '') && /^[0-9a-f]{8,64}$/.test(d.admin.sal || '')) {
     lote.push(gravarConfig(db, 'admin', { sal: d.admin.sal, verif: d.admin.verif, iteracoes: Number(d.admin.iteracoes) || 200000 }));
@@ -581,16 +808,25 @@ async function sincronizarPc({ request, db, env, pc }) {
   const confVis = idsValidos(d.confirmar?.visitantes, /^[0-9a-f-]{36}$/);
   const confCmd = idsValidos(d.confirmar?.comandos, /^\d+$/).map(Number);
   const confChat = idsValidos(d.confirmar?.chat, /^\d+$/).map(Number);
-  if (confVis.length) lote.push(db.prepare(`delete from pendentes where id in (${marcas(confVis.length)})`).bind(...confVis));
+  if (confVis.length) {
+    lote.push(db.prepare(`delete from pendentes where id in (${marcas(confVis.length)})`).bind(...confVis));
+    lote.push(historico(db, 'chegaram_pc', null, nomePc, `${confVis.length} cadastro(s) da nuvem`), ...marcar(db, 'lista', 'aparelhos'));
+  }
+  if (confCmd.length) lote.push(...marcar(db, 'lista'));
   if (confCmd.length) lote.push(db.prepare(`delete from comandos where id in (${marcas(confCmd.length)})`).bind(...confCmd));
   if (confChat.length) lote.push(db.prepare(`update chat set entregue_pc = 1 where id in (${marcas(confChat.length)})`).bind(...confChat));
   // Ajustes que o PC aplicou (ou recusou). O hash das senhas sai da nuvem aqui.
   for (const r of (Array.isArray(d.ajustesResultado) ? d.ajustesResultado : []).slice(0, 50)) {
     const id = Number(r?.id);
     if (!Number.isInteger(id) || id <= 0) continue;
+    // histórico antes do update (o update tira o "pendente" que o select procura)
+    lote.push(db.prepare(`insert into historico (criado, tipo, aparelho, nome, detalhe)
+      select ?, ?, null, ?, resumo || case when ? is null then '' else ' · ' || ? end from ajustes where id = ? and estado = 'pendente'`)
+      .bind(agora, r.ok ? 'ajuste_aplicado' : 'ajuste_recusado', nomePc, r.ok ? null : limpar(r.erro, 120), r.ok ? null : limpar(r.erro, 120), id));
     lote.push(db.prepare(`update ajustes set estado = ?, mensagem = ?, aplicado = ?,
       dados = case when tipo like 'senha%' then '{}' else dados end where id = ? and estado = 'pendente'`)
       .bind(r.ok ? 'aplicado' : 'recusado', r.ok ? null : limpar(r.erro, 200), agora, id));
+    lote.push(...marcar(db, 'ajustes', 'aparelhos'));
   }
 
   // 2) Situação do PC (e a senha da recepção como verificador)
@@ -607,9 +843,15 @@ async function sincronizarPc({ request, db, env, pc }) {
     senha: d.senha && /^[0-9a-f]{64}$/.test(d.senha.verif || '') && /^[0-9a-f]{8,64}$/.test(d.senha.sal || '')
       ? { sal: d.senha.sal, verif: d.senha.verif, iteracoes: Number(d.senha.iteracoes) || 200000, numerica: d.senha.numerica !== false } : null,
     finalizadas: d.finalizadas && typeof d.finalizadas === 'object' ? d.finalizadas : {},
+    // Celulares ligados pela rede da igreja (o PC conta): aparecem em Ajustes › Online agora
+    presencaLocal: (Array.isArray(d.presencaLocal) ? d.presencaLocal : []).slice(0, 30).map((p) => ({
+      aparelho: aparelhoValido(p?.aparelho), nome: limpar(p?.nome, 40) || 'Celular', lista: limpar(p?.lista, 70) || null,
+      tipo: limpar(p?.tipo, 60) || null, haS: Math.max(0, Number(p?.haS) || 0) })),
   };
+  const locaisAntes = JSON.stringify((pc?.presencaLocal || []).map((p) => [p.aparelho, p.nome, p.lista]));
+  if (locaisAntes !== JSON.stringify(novoPc.presencaLocal.map((p) => [p.aparelho, p.nome, p.lista]))) lote.push(...marcar(db, 'aparelhos'));
   lote.push(gravarConfig(db, 'pc', novoPc));
-  if (d.listas && typeof d.listas === 'object') lote.push(gravarConfig(db, 'listas', d.listas));
+  if (d.listas && typeof d.listas === 'object') lote.push(gravarConfig(db, 'listas', d.listas), ...marcar(db, 'lista'));
 
   // 3) Mensagens feitas no PC (Studio e celulares da rede local) vão para os celulares da nuvem
   let chatAte = 0;
@@ -621,6 +863,7 @@ async function sincronizarPc({ request, db, env, pc }) {
       values (?, ?, ?, ?, ?, ?, 1)`).bind(c.origem === 'studio' ? 'studio' : 'recepcao', aparelhoValido(c.aparelho),
       limpar(c.autor, 40) || 'Studio', String(c.texto || '').slice(0, 1000), Number(c.criado) || agora, localId));
   }
+  if (chatAte) lote.push(...marcar(db, 'chat'));
 
   // 4) Limpeza (tudo some em 7 dias)
   lote.push(db.prepare('delete from pendentes where criado < ?').bind(agora - GUARDAR_MS));
@@ -630,6 +873,8 @@ async function sincronizarPc({ request, db, env, pc }) {
   lote.push(db.prepare('delete from sessoes_admin where expira < ?').bind(agora));
   lote.push(db.prepare("update ajustes set estado = 'expirado', dados = '{}' where estado = 'pendente' and criado < ?").bind(agora - GUARDAR_MS));
   lote.push(db.prepare('delete from ajustes where criado < ?').bind(agora - 30 * DIA));
+  lote.push(db.prepare('delete from historico where criado < ?').bind(agora - HISTORICO_MS));
+  lote.push(db.prepare('delete from aparelhos where ultimo < ?').bind(agora - APARELHO_GUARDAR_MS));
   lote.push(db.prepare('delete from presenca where visto < ?').bind(agora - 3600000));
   lote.push(db.prepare('delete from tentativas where janela < ?').bind(Math.floor(agora / JANELA_MS) - 4));
   await db.batch(lote);
@@ -700,6 +945,11 @@ export async function onRequest(context) {
     if (caminho === '/api/admin/sair' && metodo === 'POST') return await adminSair(c);
     if (caminho === '/api/admin/ajustes' && metodo === 'GET') return await adminListar(c);
     if (caminho === '/api/admin/ajustes' && metodo === 'POST') return await adminAjustar(c);
+    if (caminho === '/api/admin/aparelhos' && metodo === 'GET') return await adminAparelhos(c);
+    if (caminho === '/api/admin/desconectar' && metodo === 'POST') return await adminDesconectar(c);
+    if (caminho === '/api/identificar' && metodo === 'POST') return await identificar(c);
+    if (caminho === '/api/eventos' && metodo === 'GET') return await eventosCelular(c);
+    if (caminho === '/api/pc/eventos' && metodo === 'GET') { await autenticarPc(request, db, env); return aoVivo(db); }
     throw new Erro(404, 'Não encontrado.');
   } catch (e) {
     if (e instanceof Erro) return json({ erro: e.message, ...(e.vincular ? { vincular: true } : {}), ...(e.admin ? { admin: true } : {}) }, e.status);

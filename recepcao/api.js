@@ -77,17 +77,83 @@ async function pbkdf2(senha, salHex, iteracoes) {
   return [...new Uint8Array(bits)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+/** O que o navegador conta do aparelho (tipo e modelo; o NOME da pessoa ele não conta: ela digita). */
+export async function infoAparelho() {
+  const i = { tela: `${screen.width}x${screen.height}`, idioma: navigator.language || '' };
+  try {
+    const d = navigator.userAgentData;
+    if (d?.getHighEntropyValues) {
+      const v = await d.getHighEntropyValues(['model', 'platformVersion']);
+      i.modelo = String(v.model || '').slice(0, 40);
+    }
+  } catch { /* navegador sem esse recurso (iPhone) */ }
+  return i;
+}
+
 /** Nuvem: o celular calcula o PBKDF2 (igual ao PC) e manda só o resultado; a senha não sai do aparelho. */
-export async function entrar(senha, info, aparelho) {
+export async function entrar(senha, info, aparelho, nome) {
   let r;
-  if (LOCAL) r = await pedir('/api/login', { metodo: 'POST', corpo: { senha } });
+  if (LOCAL) r = await pedir('/api/login', { metodo: 'POST', corpo: { senha, nome } });
   else {
     if (!info.sal) throw new ErroApi(info.pcConfigurado ? 'A senha da recepção ainda não foi criada no PC.' : 'Abra o programa no PC da projeção uma vez para ligar a nuvem.', 409);
     if (!crypto?.subtle) throw new ErroApi('Este navegador é antigo demais. Atualize o Chrome/Safari.', 0);
-    r = await pedir('/api/login', { metodo: 'POST', corpo: { h: await pbkdf2(senha, info.sal, info.iteracoes || 200000), aparelho } });
+    r = await pedir('/api/login', { metodo: 'POST', corpo: { h: await pbkdf2(senha, info.sal, info.iteracoes || 200000), aparelho, nome, info: await infoAparelho() } });
   }
   token = r.token;
   gravar(CHAVE_TOKEN, token);
+}
+
+/** Já tinha a sessão guardada: registra quem está usando o celular agora (nuvem). */
+export async function identificar(nome) {
+  if (LOCAL) return { ok: true };
+  return pedir('/api/identificar', { metodo: 'POST', corpo: { nome, info: await infoAparelho() } });
+}
+
+/** Ao vivo (nuvem): a nuvem avisa quando algo muda; o app busca só o que mudou. Reconecta sozinho. */
+export function ouvir(aoEvento, aoMudarLigacao) {
+  if (LOCAL || !window.ReadableStream || !window.TextDecoder) return () => {};
+  let parar = false;
+  let controle = null;
+  (async () => {
+    let espera = 1000;
+    while (!parar) {
+      if (!token || document.hidden) { aoMudarLigacao?.(false); await new Promise((r) => setTimeout(r, 1000)); continue; }
+      controle = new AbortController();
+      try {
+        const r = await fetch('/api/eventos', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store', signal: controle.signal });
+        if (r.status === 401) { aoMudarLigacao?.(false); token = ''; gravar(CHAVE_TOKEN, ''); aoSair(); continue; } // volta a ouvir quando entrar de novo
+        if (!r.ok || !r.body) throw new Error(String(r.status));
+        aoMudarLigacao?.(true);
+        espera = 1000;
+        const leitor = r.body.getReader();
+        const dec = new TextDecoder();
+        let resto = '';
+        for (;;) {
+          const { value, done } = await leitor.read();
+          if (done) break;
+          resto += dec.decode(value, { stream: true });
+          let i;
+          while ((i = resto.indexOf('\n\n')) >= 0) {
+            const bloco = resto.slice(0, i);
+            resto = resto.slice(i + 2);
+            const dados = bloco.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5)).join('');
+            if (dados) {
+              let ev = null;
+              try { ev = JSON.parse(dados); } catch { /* evento estranho: ignora */ }
+              if (ev?.sair) { token = ''; gravar(CHAVE_TOKEN, ''); controle.abort(); aoSair(); break; }
+              if (ev) aoEvento(ev);
+            }
+          }
+          if (document.hidden) { controle.abort(); break; }
+        }
+      } catch {
+        aoMudarLigacao?.(false);
+        espera = Math.min(espera * 2, 15000);
+      }
+      await new Promise((r) => setTimeout(r, parar ? 0 : (document.hidden ? 1000 : 300 + (espera > 1000 ? espera : 0))));
+    }
+  })();
+  return () => { parar = true; controle?.abort(); };
 }
 
 // ----------------------------- ajustes pelo celular (administrador, só pela nuvem) -----------------------------
@@ -109,6 +175,8 @@ export async function adminSair() {
 }
 
 export const adminAjustes = () => pedir('/api/admin/ajustes');
+export const adminAparelhos = () => pedir('/api/admin/aparelhos');
+export const adminDesconectar = (aparelho) => pedir('/api/admin/desconectar', { metodo: 'POST', corpo: { aparelho } });
 export const adminAjustar = (tipo, dados) => pedir('/api/admin/ajustes', { metodo: 'POST', corpo: { tipo, dados } });
 
 /** Senha nova: o celular cria um sal novo e calcula o PBKDF2 (igual ao PC). A senha não sai do aparelho. */
