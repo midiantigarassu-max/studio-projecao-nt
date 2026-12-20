@@ -193,7 +193,25 @@ $('s-form').addEventListener('submit', async (ev) => {
   }
 });
 
-api.quandoSessaoExpirar(() => {
+let reentrando = null;
+api.quandoSessaoExpirar(async () => {
+  // Este celular trocou a senha da recepção e o PC acabou de receber: entra de novo sozinho.
+  // Vários pedidos podem cair juntos (lista, chat, presença): todos esperam a mesma tentativa.
+  if (!reentrando) {
+    const nova = typeof valendo === 'function' ? valendo(AJ.novaRec) : null;
+    AJ.novaRec = null;
+    reentrando = (async () => {
+      if (!nova) return false;
+      try {
+        await carregarInfo();
+        await api.entrar(nova, E.info || {}, aparelho);
+        avisar('A senha nova da recepção já vale no PC · os outros celulares entram com ela');
+        return true;
+      } catch { return false; }
+    })();
+    reentrando.finally(() => setTimeout(() => { reentrando = null; }, 2000));
+  }
+  if (await reentrando) return;
   mostrarTela('senha');
   $('s-erro').textContent = 'Sessão expirada (a senha pode ter mudado). Entre novamente.';
 });
@@ -354,7 +372,9 @@ function itensComFila() {
   return [...daFila.filter((v) => !ids.has(v.id)), ...E.itens].sort((a, b) => (b.criado || 0) - (a.criado || 0));
 }
 
-const ONDE = { pc: 'no PC', nuvem: 'na nuvem', fila: 'na fila' };
+// "Pendente" = ainda não chegou no PC (esperando na nuvem, ou guardado neste celular sem internet)
+const ONDE = { pc: '✓ No PC', nuvem: 'Pendente · nuvem', fila: 'Pendente · celular' };
+const ONDE_DICA = { pc: 'Já está no PC da projeção', nuvem: 'Na nuvem, esperando o PC ligar', fila: 'Guardado neste celular, esperando a internet' };
 function detalhe(v) {
   const p = [];
   if (v.anonimo) p.push('anônimo');
@@ -369,7 +389,7 @@ function linha(v, n, comApagar) {
   return el('li', {},
     n ? el('span', { class: 'n', texto: String(n) }) : null,
     el('div', { class: 'quem' }, el('b', { texto: nomeDe(v) }), el('span', { texto: detalhe(v) })),
-    el('span', { class: 'onde', 'data-onde': v.onde, texto: ONDE[v.onde] || '' }),
+    el('span', { class: 'onde', 'data-onde': v.onde, texto: ONDE[v.onde] || '', title: ONDE_DICA[v.onde] || '' }),
     comApagar ? el('button', {
       type: 'button', class: 'icone-btn', style: 'border:0;background:transparent', 'aria-label': `Apagar ${nomeDe(v)}`,
       onclick: () => apagarItem(v.id, true),
@@ -395,6 +415,12 @@ function renderizarItens() {
   $('c-recentes').replaceChildren(...(todos.length ? todos.slice(0, 4).map((v) => linha(v, 0, false)) : [vazio('Ninguém cadastrado ainda nesta lista.')]));
   $('v-itens').replaceChildren(...(todos.length ? todos.map((v, i) => linha(v, todos.length - i, true)) : [vazio('Nenhum visitante nesta lista.')]));
   $('v-total').textContent = String(todos.length);
+  const pend = todos.filter((v) => v.onde !== 'pc');
+  const naFila = pend.filter((v) => v.onde === 'fila').length;
+  $('v-pendentes').hidden = !pend.length;
+  $('v-pendentes').textContent = pend.length
+    ? `${pend.length} pendente${pend.length > 1 ? 's' : ''}: ${naFila ? `${naFila} ainda neste celular (sem internet)` : ''}${naFila && pend.length - naFila ? ' e ' : ''}${pend.length - naFila ? `${pend.length - naFila} na nuvem esperando o PC` : ''}. Entram sozinhos.`
+    : '';
   $('v-criancas').textContent = String(todos.filter((v) => v.classificacao === 'crianca').length);
   $('v-anonimos').textContent = String(todos.filter((v) => v.anonimo).length);
   $('n-visitantes').hidden = !todos.length;
@@ -516,13 +542,177 @@ $('ch-form').addEventListener('submit', async (ev) => {
   } catch (e) { avisar(e.status === 0 ? 'Sem conexão: a mensagem não foi.' : e.message, { tipo: 'erro' }); }
 });
 
+// ----------------------------- ajustes (administrador, pela nuvem) -----------------------------
+
+// novaRec/novaAdm: a senha que ESTE celular acabou de trocar fica só na memória (15 min), para ele entrar
+// de novo sozinho quando o PC receber a troca (as sessões antigas caem nessa hora).
+const AJ = { dados: null, editando: false, novaRec: null, novaAdm: null };
+const valendo = (x) => (x && x.ate > Date.now() ? x.senha : null);
+const ESTADO_AJ = { pendente: 'Pendente', aplicado: 'Aplicado no PC', recusado: 'Recusado pelo PC', substituido: 'Substituído', expirado: 'Expirou' };
+
+function abrirAjustes() {
+  const logado = api.temAdmin();
+  $('aj-login').hidden = logado;
+  $('aj-painel').hidden = !logado;
+  if (logado) carregarAjustes(true);
+  else { $('aj-pc').dataset.cor = 'azul'; $('aj-pc').textContent = 'Administrador'; setTimeout(() => $('aj-senha').focus(), 50); }
+}
+
+$('aj-login').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const senha = $('aj-senha').value;
+  $('aj-login-erro').textContent = '';
+  if (!senha) { $('aj-login-erro').textContent = 'Digite a senha de administrador.'; return; }
+  $('aj-entrar').disabled = true;
+  $('aj-entrar').textContent = 'Conferindo…';
+  try {
+    await api.adminEntrar(senha, aparelho);
+    $('aj-senha').value = '';
+    abrirAjustes();
+  } catch (e) {
+    $('aj-login-erro').textContent = e.status === 0 ? 'Sem conexão. Tente de novo.' : e.message;
+  } finally {
+    $('aj-entrar').disabled = false;
+    $('aj-entrar').textContent = 'Entrar nos ajustes';
+  }
+});
+
+$('aj-sair').addEventListener('click', async () => { await api.adminSair(); abrirAjustes(); });
+
+function linhaCulto(c = { nome: '', dia: new Date().getDay(), hora: '19:00' }) {
+  const dia = el('select', { class: 'entrada entrada--p', 'aria-label': 'Dia da semana' },
+    ...DIAS.map((d, i) => el('option', { value: String(i), texto: d, selected: Number(c.dia) === i })));
+  const linhaEl = el('div', { class: 'aj-culto' },
+    el('input', { class: 'entrada entrada--p', maxlength: '60', value: c.nome || '', placeholder: 'Nome do culto', 'aria-label': 'Nome do culto' }),
+    dia,
+    el('input', { class: 'entrada entrada--p', type: 'time', value: c.hora || '19:00', 'aria-label': 'Horário' }),
+    el('button', { type: 'button', class: 'icone-btn', 'aria-label': `Tirar ${c.nome || 'culto'}`, onclick: () => linhaEl.remove() }, iconeLixo()));
+  return linhaEl;
+}
+$('aj-culto-mais').addEventListener('click', () => { $('aj-cultos').append(linhaCulto()); $('aj-cultos').lastChild.querySelector('input').focus(); });
+
+function preencherAjustes(r) {
+  const geral = r.pendentes?.config || r.atual;
+  const cultos = r.pendentes?.cultos?.cultos || r.atual.cultos || [];
+  if (!AJ.editando) {
+    $('aj-titulo').value = geral.titulo || '';
+    $('aj-dias').value = geral.diasExpirar ?? '';
+    $('aj-idade').value = geral.idadeCrianca ?? '';
+    $('aj-cultos').replaceChildren(...cultos.map((c) => linhaCulto(c)));
+  }
+  $('aj-geral-tag').hidden = !r.pendentes?.config;
+  $('aj-cultos-tag').hidden = !r.pendentes?.cultos;
+}
+
+function renderizarHistorico(r) {
+  const fmt = (ms) => new Date(ms).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const itens = (r.historico || []).map((h) => el('li', {},
+    el('div', { class: 'quem' }, el('b', { texto: h.resumo }),
+      el('span', { texto: `${fmt(h.criado)}${h.aplicado && h.estado === 'aplicado' ? ` · chegou no PC ${fmt(h.aplicado)}` : ''}${h.mensagem ? ` · ${h.mensagem}` : ''}` })),
+    el('span', { class: 'aj-estado', 'data-estado': h.estado, texto: ESTADO_AJ[h.estado] || h.estado })));
+  $('aj-historico').replaceChildren(...(itens.length ? itens : [el('li', {}, el('p', { class: 'vazio', texto: 'Nenhuma mudança feita pelo celular ainda.' }))]));
+  const pend = (r.historico || []).filter((h) => h.estado === 'pendente').length;
+  $('n-ajustes').hidden = !pend;
+  $('n-ajustes').textContent = String(pend);
+}
+
+async function carregarAjustes(forcar = false) {
+  try {
+    const r = await api.adminAjustes();
+    AJ.dados = r;
+    if (forcar) AJ.editando = false;
+    $('aj-pc').dataset.cor = r.pcOnline ? 'verde' : 'ambar';
+    $('aj-pc').textContent = r.pcOnline ? 'PC ligado' : 'PC desligado';
+    $('aj-explica').textContent = r.pcOnline
+      ? 'O PC está ligado: as mudanças chegam em segundos.'
+      : 'O PC está desligado: as mudanças ficam pendentes e entram sozinhas quando o programa abrir no PC.';
+    preencherAjustes(r);
+    renderizarHistorico(r);
+  } catch (e) {
+    if (!api.temAdmin()) {
+      const nova = valendo(AJ.novaAdm);
+      AJ.novaAdm = null;
+      if (nova) {
+        try { await api.adminEntrar(nova, aparelho); avisar('Senha de administrador nova já vale no PC'); return carregarAjustes(true); } catch { /* pede a senha */ }
+      }
+      abrirAjustes();
+    } else if (e.status !== 0) avisar(e.message, { tipo: 'erro' });
+  }
+}
+['aj-titulo', 'aj-dias', 'aj-idade'].forEach((id) => $(id).addEventListener('input', () => { AJ.editando = true; $('aj-geral-erro').textContent = ''; }));
+$('aj-cultos').addEventListener('input', () => { AJ.editando = true; $('aj-cultos-erro').textContent = ''; });
+['aj-rec-1', 'aj-rec-2'].forEach((id) => $(id).addEventListener('input', () => { $('aj-rec-erro').textContent = ''; }));
+['aj-adm-1', 'aj-adm-2'].forEach((id) => $(id).addEventListener('input', () => { $('aj-adm-erro').textContent = ''; }));
+
+async function enviarAjuste(tipo, dados, erroId, ok) {
+  $(erroId).textContent = '';
+  try {
+    const r = await api.adminAjustar(tipo, dados);
+    AJ.editando = false;
+    avisar(r.pcOnline ? `${ok} · enviando ao PC…` : `${ok} · pendente até o PC ligar`);
+    await carregarAjustes(true);
+    return true;
+  } catch (e) {
+    $(erroId).textContent = e.status === 0 ? 'Sem conexão: não foi salvo. Tente de novo.' : e.message;
+    return false;
+  }
+}
+
+$('aj-geral').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  enviarAjuste('config', { titulo: $('aj-titulo').value.replace(/\s+/g, ' ').trim(), diasExpirar: Number($('aj-dias').value),
+    idadeCrianca: Number($('aj-idade').value) }, 'aj-geral-erro', 'Ajustes salvos');
+});
+
+$('aj-cultos-form').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  const cultos = [...$('aj-cultos').children].map((l) => {
+    const [nome, dia, hora] = l.querySelectorAll('input, select');
+    return { nome: nome.value.replace(/\s+/g, ' ').trim(), dia: Number(dia.value), hora: hora.value };
+  });
+  enviarAjuste('cultos', { cultos }, 'aj-cultos-erro', 'Cultos salvos');
+});
+
+function senhaNova(a, b, minimo, erroId) {
+  const s1 = $(a).value, s2 = $(b).value;
+  if (!/^\d+$/.test(s1)) { $(erroId).textContent = 'Use só números (0 a 9).'; return null; }
+  if (s1.length < minimo || s1.length > 12) { $(erroId).textContent = `A senha precisa ter de ${minimo} a 12 números.`; return null; }
+  if (s1 !== s2) { $(erroId).textContent = 'As duas senhas não são iguais.'; return null; }
+  return s1;
+}
+
+async function trocarSenha(tipo, a, b, minimo, erroId, texto) {
+  $(erroId).textContent = '';
+  const nova = senhaNova(a, b, minimo, erroId);
+  if (!nova) return;
+  if (!(await confirmar(texto.titulo, texto.corpo, 'Trocar'))) return;
+  try {
+    const r = await api.adminTrocarSenha(tipo, nova);
+    AJ[tipo === 'admin' ? 'novaAdm' : 'novaRec'] = { senha: nova, ate: Date.now() + 15 * 60000 };
+    $(a).value = ''; $(b).value = '';
+    avisar(r.pcOnline ? 'Senha trocada · enviando ao PC…' : 'Senha trocada · pendente até o PC ligar');
+    await carregarAjustes(true);
+  } catch (e) { $(erroId).textContent = e.status === 0 ? 'Sem conexão: não foi trocada. Tente de novo.' : e.message; }
+}
+$('aj-senha-rec').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  trocarSenha('recepcao', 'aj-rec-1', 'aj-rec-2', 4, 'aj-rec-erro', { titulo: 'Trocar a senha da recepção?',
+    corpo: 'Quando o PC receber, todos os celulares (inclusive este) precisam entrar com a senha nova.' });
+});
+$('aj-senha-adm').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  trocarSenha('admin', 'aj-adm-1', 'aj-adm-2', 6, 'aj-adm-erro', { titulo: 'Trocar a senha de administrador?',
+    corpo: 'Quando o PC receber, a senha nova passa a valer no PC e aqui.' });
+});
+
 // ----------------------------- abas, menu, ciclo -----------------------------
 
 function irPara(aba) {
   E.aba = aba;
-  for (const a of ['cadastro', 'visitantes', 'chat']) $(`aba-${a}`).hidden = a !== aba;
+  for (const a of ['cadastro', 'visitantes', 'chat', 'ajustes']) $(`aba-${a}`).hidden = a !== aba;
   document.querySelectorAll('.aba').forEach((b) => (b.dataset.aba === aba ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
   if (aba === 'chat') { renderizarChat(); setTimeout(() => $('ch-texto').focus(), 50); } else window.scrollTo(0, 0);
+  if (aba === 'ajustes') abrirAjustes();
 }
 document.querySelectorAll('.aba').forEach((b) => b.addEventListener('click', () => irPara(b.dataset.aba)));
 
@@ -584,7 +774,9 @@ async function abrirApp() {
     setInterval(() => { if (!document.hidden) carregarChat(); }, 6000),
     setInterval(() => { if (!document.hidden) enviarPresenca(); }, 10000),
     setInterval(() => { if (api.fila().length) sincronizarFila(); }, 10000),
+    setInterval(() => { if (!document.hidden && E.aba === 'ajustes' && api.temAdmin()) carregarAjustes(); }, 5000),
   ];
+  $('aba-btn-ajustes').hidden = api.LOCAL; // ajustes pelo celular: só pelo link da internet (nuvem)
 }
 
 window.addEventListener('online', sincronizarFila);

@@ -45,13 +45,15 @@ estado = {"online": False, "ultimaOk": None, "erro": "", "recebidos": 0, "ultimo
 _assumir = {"agora": False}
 _trava = threading.Lock()
 _confirmar = {"visitantes": [], "comandos": [], "chat": []}
+_ajustes = {"resultados": [], "feitos": {}}  # ajustes do celular: resultado a mandar e ids já aplicados
 _ultimo_hash_listas = {"h": None, "em": 0}
 
 
 # ----------------------------- Configuração -----------------------------
 
 def endereco():
-    return (S.ler_cfg("nuvem_endereco") or ENDERECO_PADRAO).rstrip("/")
+    # STUDIO_NT_NUVEM_ENDERECO: testes apontam para uma nuvem de teste desde o 1º segundo
+    return (os.environ.get("STUDIO_NT_NUVEM_ENDERECO") or S.ler_cfg("nuvem_endereco") or ENDERECO_PADRAO).rstrip("/")
 
 
 _endereco_ok = {"url": None}
@@ -59,7 +61,8 @@ _endereco_ok = {"url": None}
 
 def enderecos():
     """O que funcionou por último primeiro; depois o principal e as reservas."""
-    lista = [endereco()] + [e for e in ENDERECOS_RESERVA if not S.ler_cfg("nuvem_endereco")]
+    proprio = os.environ.get("STUDIO_NT_NUVEM_ENDERECO") or S.ler_cfg("nuvem_endereco")
+    lista = [endereco()] + [e for e in ENDERECOS_RESERVA if not proprio]
     if _endereco_ok["url"] in lista:
         lista.remove(_endereco_ok["url"])
         lista.insert(0, _endereco_ok["url"])
@@ -316,13 +319,15 @@ def montar_pedido():
         "versao": 1,
         "pc": _seguro("pc", lambda: {**S.info_computador(), "versaoApp": S.VERSAO}, {"nome": "PC", "versaoApp": S.VERSAO}),
         "config": _seguro("config", lambda: {"titulo": S.ler_cfg("titulo"), "cultos": S.cultos(),
-                                             "idadeCrianca": int(S.ler_cfg("idade_crianca"))}, {}),
+                                             "idadeCrianca": int(S.ler_cfg("idade_crianca")),
+                                             "diasExpirar": S.dias_expirar()}, {}),
         "senha": _seguro("senha", verificador_senha, None),
         "finalizadas": _seguro("finalizadas", S.listas_finalizadas, {}),
         "chat": _seguro("chat", chat_para_enviar, []),
         "admin": _seguro("admin", verificador_admin, None),
         "assumir": _assumir["agora"],
         "confirmar": {k: list(v) for k, v in _confirmar.items()},
+        "ajustesResultado": list(_ajustes["resultados"]),
     }
     # A lista completa só vai quando mudou (ou a cada minuto, por garantia)
     if listas is not None and (h != _ultimo_hash_listas["h"] or time.time() - _ultimo_hash_listas["em"] > 60):
@@ -370,6 +375,28 @@ def aplicar(resp):
             S.registrar(f"Nuvem: comando ignorado ({e}).")
         novos_conf["comandos"].append(c.get("id"))
 
+    # Ajustes feitos pelo celular (administrador): valida e aplica aqui; o resultado vai na próxima vez
+    for a in resp.get("ajustes") or []:
+        try:
+            aid = int(a.get("id"))
+        except (TypeError, ValueError):
+            continue
+        if aid in _ajustes["feitos"]:  # já aplicado (a resposta anterior se perdeu): só manda o resultado de novo
+            if not any(r["id"] == aid for r in _ajustes["resultados"]):
+                _ajustes["resultados"].append(_ajustes["feitos"][aid])
+            continue
+        try:
+            S.aplicar_ajuste_remoto(str(a.get("tipo") or ""), a.get("dados") or {})
+            r = {"id": aid, "ok": True}
+            mudou = True
+        except Exception as e:  # validação do PC recusou: volta o motivo para o celular
+            r = {"id": aid, "ok": False, "erro": str(e)[:200]}
+            S.registrar(f"Nuvem: ajuste do celular recusado ({e}).")
+        _ajustes["feitos"][aid] = r
+        _ajustes["resultados"].append(r)
+        while len(_ajustes["feitos"]) > 200:
+            _ajustes["feitos"].pop(next(iter(_ajustes["feitos"])))
+
     for m in resp.get("chat") or []:
         try:
             if S.inserir_chat("recepcao", str(m.get("aparelho") or "nuvem")[:40], str(m.get("autor") or "Recepção")[:40],
@@ -399,7 +426,7 @@ def aplicar(resp):
     if chat_novo:
         S.avisar_chat()
     S.notificar_situacao()
-    return nomes, bool(novos_conf["visitantes"] or novos_conf["comandos"] or novos_conf["chat"])
+    return nomes, bool(novos_conf["visitantes"] or novos_conf["comandos"] or novos_conf["chat"] or _ajustes["resultados"])
 
 
 def sincronizar(segredo):
@@ -415,6 +442,8 @@ def sincronizar(segredo):
     # Deu certo: o que foi confirmado já foi apagado lá; a lista mandada vale como a última
     for k in _confirmar:
         _confirmar[k] = []
+    enviados = {r["id"] for r in pedido.get("ajustesResultado") or []}
+    _ajustes["resultados"] = [r for r in _ajustes["resultados"] if r["id"] not in enviados]
     if h:
         _ultimo_hash_listas.update(h=h, em=time.time())
     with _trava:
