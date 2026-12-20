@@ -26,7 +26,7 @@ export async function iniciarRecuperar(caixa) {
   caixa.replaceChildren(...[
     el('p', { class: 'cartao__sub' }, 'Para trazer dados de uma instalação antiga, copie para dentro de ',
       el('code', {}, info.pasta),
-      ' a pasta antiga inteira, só a pasta "dados", só o arquivo visitantes.db, um .zip ou planilhas .csv. ',
+      ' a pasta antiga inteira, só a pasta "dados", só o arquivo visitantes.db, a pasta da biblioteca (vídeos e imagens), um .zip ou planilhas .csv. ',
       'Depois clique em "Recuperar agora". Nada do que existe hoje é apagado.'),
     esperando.length ? el('p', { class: 'nv-status nv-status--ambar', role: 'status' }, el('i', { 'aria-hidden': 'true' }),
       `Esperando para recuperar: ${esperando.join(', ')}`) : null,
@@ -42,8 +42,7 @@ export async function iniciarRecuperar(caixa) {
         try {
           const r = await pedir('/api/recuperar/agora', {});
           if (!r.ultimo) alert('A pasta RECUPERAR-BACKUP está vazia.');
-          else if (r.reiniciar) alert(`${r.ultimo.resumo}\n\nFeche e abra o programa para os slides e vídeos aparecerem.`);
-          else alert(r.ultimo.resumo);
+          else alert(r.ultimo.ok ? `${r.ultimo.resumo}\n\nJá está tudo no Studio (biblioteca e slides).` : r.ultimo.resumo);
         } catch (e) { alert(e.message); }
         iniciarRecuperar(caixa);
       } }, 'Recuperar agora')),

@@ -14,7 +14,8 @@ O que é recuperado (sem apagar nada do que já existe hoje):
   • ajustes que ainda não existem aqui (inclusive senhas, se aqui ainda não tiver)
   • slides/projeção: se aqui só existe o slide padrão, os slides antigos passam a valer;
     senão, o projeto antigo vira um backup (Studio › Configurações › Backups › Restaurar)
-  • backups antigos da projeção, vídeos/imagens da biblioteca, ffmpeg e a camada instalada
+  • biblioteca: vídeos e imagens (com nome, ajustes e o "vai e volta" pronto); vídeos/imagens soltos também entram
+  • backups antigos da projeção, ffmpeg e a camada instalada
 
 O que foi usado vai para RECUPERAR-BACKUP\_importados\ (nada é apagado) e o resultado fica em
 RECUPERAR-BACKUP\RELATORIO.txt — inclusive quando nada foi reconhecido (aí ele diz o que achou).
@@ -41,7 +42,8 @@ LEIA = """COMO RECUPERAR UMA INSTALAÇÃO ANTIGA
    - a pasta antiga inteira (ex.: "boas-vindas-local"), ou
    - só a pasta "dados", ou só o arquivo "visitantes.db", ou
    - um arquivo .zip com tudo, ou
-   - planilhas .csv de visitantes exportadas pelo Painel.
+   - planilhas .csv de visitantes exportadas pelo Painel, ou
+   - uma pasta só com os vídeos e imagens da biblioteca.
 2. Feche e abra o programa (ou clique em "Recuperar agora" no Painel).
 3. Pronto: visitantes, slides, vídeos, chat e ajustes antigos são juntados aos atuais.
    Nada do que já existe é apagado.
@@ -370,21 +372,180 @@ def _primeiro(*caminhos):
     return next((c for c in caminhos if os.path.isfile(c)), None)
 
 
-def _juntar_resto(velha, pasta_raiz, rel, ja_restaurou_slides):
-    """Slides, backups da projeção, biblioteca de mídia, ffmpeg e camada de uma instalação antiga."""
+EXT_MIDIA = {".mp4", ".m4v", ".webm", ".ogv", ".ogg", ".mov", ".mkv", ".avi", ".wmv", ".mpg", ".mpeg", ".flv",
+             ".3gp", ".ts", ".m2ts", ".mts", ".vob", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".avif"}
+PASTAS_DO_PROGRAMA = {"assets", "css", "js", "recepcao", "camada-projecao", "node_modules", "ferramentas", "functions",
+                      "nucleo", "__pycache__", ".git", "_importados", "icones", "fontes", "dist", "build"}
+
+
+def _eh_midia(nome):
+    return os.path.splitext(nome)[1].lower() in EXT_MIDIA and not nome.endswith((".parcial", ".tmp"))
+
+
+def _mesmo_arquivo(a, b):
+    """Mesmo tamanho e mesmo começo/fim: é o mesmo vídeo/imagem (sem ler gigabytes)."""
+    try:
+        if os.path.getsize(a) != os.path.getsize(b):
+            return False
+        with open(a, "rb") as fa, open(b, "rb") as fb:
+            if fa.read(65536) != fb.read(65536):
+                return False
+            fa.seek(-min(65536, os.path.getsize(a)), os.SEEK_END)
+            fb.seek(-min(65536, os.path.getsize(b)), os.SEEK_END)
+            return fa.read() == fb.read()
+    except OSError:
+        return False
+
+
+def _nome_livre(pasta, nome):
+    base, ext = os.path.splitext(nome)
+    i = 2
+    while os.path.exists(os.path.join(pasta, f"{base} ({i}){ext}")):
+        i += 1
+    return f"{base} ({i}){ext}"
+
+
+def _copiar_midia(origem, midia_atual, rel):
+    """Copia um vídeo/imagem para a biblioteca. Devolve o nome usado (ou o do igual que já existe)."""
+    nome = os.path.basename(origem)
+    os.makedirs(midia_atual, exist_ok=True)
+    destino = os.path.join(midia_atual, nome)
+    if os.path.exists(destino):
+        if _mesmo_arquivo(origem, destino):
+            rel["midia_ja"] += 1
+            return nome
+        nome = _nome_livre(midia_atual, nome)
+        destino = os.path.join(midia_atual, nome)
+    shutil.copy2(origem, destino)
+    rel["midias"] += 1
+    return nome
+
+
+def _ler_lista(caminho):
+    try:
+        with open(caminho, encoding="utf-8") as f:
+            dados = json.load(f)
+        return [m for m in dados if isinstance(m, dict)] if isinstance(dados, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def _juntar_biblioteca(velha, pasta_raiz, rel):
+    """Vídeos e imagens da biblioteca antiga, com nomes, ajustes e o "vai e volta" já pronto.
+    Devolve {id antigo: id atual} para os slides antigos continuarem apontando para a mídia certa."""
     dados_atual = os.path.join(pasta_raiz, "dados")
     midia_atual = os.path.join(pasta_raiz, "biblioteca", "midia")
+    midia_velha = os.path.join(velha, "biblioteca", "midia")
+    bib_velha = _primeiro(os.path.join(velha, "dados", "biblioteca.json"), os.path.join(velha, "biblioteca.json"),
+                          os.path.join(velha, "biblioteca", "biblioteca.json"))
+    if not os.path.isdir(midia_velha) and not bib_velha:
+        return {}
+    bib_atual = os.path.join(dados_atual, "biblioteca.json")
+    atuais = _ler_lista(bib_atual)
+    por_arquivo = {m.get("arquivo"): m for m in atuais}
+    ids = {m.get("id") for m in atuais}
+    usado = {}  # arquivo antigo -> arquivo na biblioteca de hoje
+    if os.path.isdir(midia_velha):
+        for nome in sorted(os.listdir(midia_velha)):
+            origem = os.path.join(midia_velha, nome)
+            if os.path.isfile(origem) and _eh_midia(nome):
+                usado[nome] = _copiar_midia(origem, midia_atual, rel)
+    mapa, juntos = {}, list(atuais)
+    for m in (_ler_lista(bib_velha) if bib_velha else []):
+        arq = usado.get(m.get("arquivo"), m.get("arquivo"))
+        if not arq or not os.path.isfile(os.path.join(midia_atual, arq)):
+            continue
+        igual = por_arquivo.get(arq)
+        if igual is not None:  # o mesmo arquivo já está na biblioteca de hoje
+            if m.get("id") and igual.get("id") and m["id"] != igual["id"]:
+                mapa[m["id"]] = igual["id"]
+            continue
+        novo = dict(m, arquivo=arq)
+        if not novo.get("id") or novo["id"] in ids:
+            novo["id"] = f"m{uuid.uuid4().hex[:10]}"
+            if m.get("id"):
+                mapa[m["id"]] = novo["id"]
+        rev = usado.get(novo.get("reverso"), novo.get("reverso"))
+        if rev and os.path.isfile(os.path.join(midia_atual, rev)):
+            novo["reverso"] = rev
+        else:
+            novo["reverso"], novo["estadoReverso"] = None, None
+        juntos.append(novo)
+        ids.add(novo["id"])
+        por_arquivo[arq] = novo
+        rel["biblioteca"] += 1
+    if len(juntos) != len(atuais):
+        os.makedirs(dados_atual, exist_ok=True)
+        with open(bib_atual + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(juntos, f, ensure_ascii=False, indent=1)
+        os.replace(bib_atual + ".tmp", bib_atual)
+    return mapa
+
+
+def _trocar_ids(dados, mapa):
+    """Troca as referências "midia": <id antigo> pelos ids de hoje (slides e fundos)."""
+    if isinstance(dados, dict):
+        return {k: (mapa.get(v, v) if k == "midia" and isinstance(v, str) else _trocar_ids(v, mapa)) for k, v in dados.items()}
+    if isinstance(dados, list):
+        return [_trocar_ids(v, mapa) for v in dados]
+    return dados
+
+
+def _copiar_projeto(origem, destino, mapa):
+    if not mapa:
+        shutil.copy2(origem, destino)
+        return
+    with open(origem, encoding="utf-8") as f:
+        dados = json.load(f)
+    with open(destino, "w", encoding="utf-8") as f:
+        json.dump(_trocar_ids(dados, mapa), f, ensure_ascii=False, indent=1)
+
+
+def _midia_solta(raiz, raizes, pasta_raiz, rel):
+    """Vídeos e imagens soltos na RECUPERAR-BACKUP (ou numa pasta qualquer de vídeos) entram na biblioteca."""
+    midia_atual = os.path.join(pasta_raiz, "biblioteca", "midia")
+    chaves = [os.path.normcase(os.path.abspath(r)) for r in raizes]
+
+    def tem_instalacao(p):
+        k = os.path.normcase(os.path.abspath(p))
+        return any(c == k or c.startswith(k + os.sep) for c in chaves)
+
+    entradas = [os.path.join(raiz, n) for n in esperando(raiz) if n != "_extraidos"]
+    extraidos = os.path.join(raiz, "_extraidos")
+    if os.path.isdir(extraidos):
+        entradas += [os.path.join(extraidos, n) for n in os.listdir(extraidos)]
+    for p in entradas:
+        if os.path.isfile(p):
+            if _eh_midia(p):
+                _copiar_midia(p, midia_atual, rel)
+            continue
+        if not os.path.isdir(p) or tem_instalacao(p):
+            continue
+        if os.path.basename(p).lower() in ("biblioteca", "dados", "backups") and tem_instalacao(os.path.dirname(p)):
+            continue  # é a biblioteca da instalação que está solta na pasta (já foi juntada)
+        for atual, pastas, arquivos in os.walk(p):
+            pastas[:] = [d for d in pastas if d.lower() not in PASTAS_DO_PROGRAMA]
+            for nome in sorted(arquivos):
+                if _eh_midia(nome):
+                    _copiar_midia(os.path.join(atual, nome), midia_atual, rel)
+
+
+def _juntar_resto(velha, pasta_raiz, rel, ja_restaurou_slides):
+    """Biblioteca, slides, backups da projeção, ffmpeg e camada de uma instalação antiga."""
+    dados_atual = os.path.join(pasta_raiz, "dados")
+    mapa = _juntar_biblioteca(velha, pasta_raiz, rel)
+
     proj_velho = _primeiro(os.path.join(velha, "dados", "projecao.json"), os.path.join(velha, "projecao.json"))
     proj_atual = os.path.join(dados_atual, "projecao.json")
     if proj_velho:
         os.makedirs(os.path.join(dados_atual, "backups"), exist_ok=True)
         carimbo = f"{datetime.now():%Y-%m-%d_%H-%M-%S}-{uuid.uuid4().hex[:4]}"
-        shutil.copy2(proj_velho, os.path.join(dados_atual, "backups", f"projecao-recuperado-{carimbo}.json"))
+        _copiar_projeto(proj_velho, os.path.join(dados_atual, "backups", f"projecao-recuperado-{carimbo}.json"), mapa)
         if not ja_restaurou_slides and (not os.path.isfile(proj_atual) or _so_slide_padrao(proj_atual)):
             if os.path.isfile(proj_atual):
                 shutil.copy2(proj_atual, os.path.join(dados_atual, "backups", f"projecao-antes-de-recuperar-{carimbo}.json"))
-            shutil.copy2(proj_velho, proj_atual)
-            rel["projeto"] = "slides antigos restaurados (feche e abra o programa)"
+            _copiar_projeto(proj_velho, proj_atual, mapa)
+            rel["projeto"] = "slides antigos restaurados"
         else:
             rel["projeto"] = ("os slides de hoje foram mantidos; os antigos ficaram como backup "
                               "(Studio › Configurações › Backups › Restaurar)")
@@ -392,34 +553,17 @@ def _juntar_resto(velha, pasta_raiz, rel, ja_restaurou_slides):
     for bk in (os.path.join(velha, "dados", "backups"), os.path.join(velha, "backups")):
         if os.path.isdir(bk):
             for nome in os.listdir(bk):
-                if nome.endswith(".json"):
-                    _copiar_se_falta(os.path.join(bk, nome), os.path.join(dados_atual, "backups", nome), rel, "backups")
-
-    midia_velha = os.path.join(velha, "biblioteca", "midia")
-    if os.path.isdir(midia_velha):
-        for nome in os.listdir(midia_velha):
-            _copiar_se_falta(os.path.join(midia_velha, nome), os.path.join(midia_atual, nome), rel, "midias")
-    bib_velha = _primeiro(os.path.join(velha, "dados", "biblioteca.json"), os.path.join(velha, "biblioteca.json"))
-    bib_atual = os.path.join(dados_atual, "biblioteca.json")
-    if bib_velha:
-        try:
-            with open(bib_velha, encoding="utf-8") as f:
-                velhos = [m for m in json.load(f) if isinstance(m, dict) and m.get("arquivo")]
-            atuais = []
-            if os.path.isfile(bib_atual):
-                with open(bib_atual, encoding="utf-8") as f:
-                    atuais = [m for m in json.load(f) if isinstance(m, dict)]
-            conhecidos = {m.get("arquivo") for m in atuais}
-            juntos = atuais + [m for m in velhos if m["arquivo"] not in conhecidos]
-            os.makedirs(dados_atual, exist_ok=True)
-            with open(bib_atual + ".tmp", "w", encoding="utf-8") as f:
-                json.dump(juntos, f, ensure_ascii=False, indent=1)
-            os.replace(bib_atual + ".tmp", bib_atual)
-        except (OSError, ValueError, TypeError) as e:
-            rel["avisos"].append(f"biblioteca.json antiga não pôde ser lida ({e})")
+                destino = os.path.join(dados_atual, "backups", nome)
+                if nome.endswith(".json") and not os.path.exists(destino):
+                    os.makedirs(os.path.dirname(destino), exist_ok=True)
+                    try:
+                        _copiar_projeto(os.path.join(bk, nome), destino, mapa)
+                        rel["backups"] += 1
+                    except (OSError, ValueError):
+                        pass
 
     for nome in ("ffmpeg.exe", "ffprobe.exe"):
-        _copiar_se_falta(os.path.join(velha, "ferramentas", nome), os.path.join(pasta_raiz, "ferramentas", nome), rel, "midias")
+        _copiar_se_falta(os.path.join(velha, "ferramentas", nome), os.path.join(pasta_raiz, "ferramentas", nome), rel, "ferramentas")
     nm_velho = os.path.join(velha, "camada-projecao", "node_modules")
     nm_atual = os.path.join(pasta_raiz, "camada-projecao", "node_modules")
     if os.path.isdir(os.path.join(nm_velho, "electron")) and not os.path.isdir(os.path.join(nm_atual, "electron")):
@@ -450,7 +594,7 @@ def recuperar(pasta_raiz, db, trava, registrar, dias_expirar=7):
     novo_expira = iso(agora + timedelta(days=max(1, int(dias_expirar or 7))))
     csv_saida = os.path.join(raiz, f"visitantes-recuperados-{datetime.now():%Y-%m-%d_%H-%M-%S}.csv")
     rel = {"visitantes": 0, "ja_tinha": 0, "reativados": 0, "planilha": 0, "chat": 0, "ajustes": 0, "midias": 0,
-           "backups": 0, "zips": 0, "projeto": "", "avisos": [], "usados": []}
+           "midia_ja": 0, "biblioteca": 0, "ferramentas": 0, "backups": 0, "zips": 0, "projeto": "", "avisos": [], "usados": []}
 
     _extrair_zips(raiz, rel)
     achado = _procurar(raiz)
@@ -480,10 +624,14 @@ def recuperar(pasta_raiz, db, trava, registrar, dias_expirar=7):
             except Exception as e:
                 rel["avisos"].append(f"ERRO em {os.path.relpath(velha, raiz)}: {e}")
                 registrar(f"Recuperação: erro em {velha}: {e}")
+        try:
+            _midia_solta(raiz, achado["raizes"], pasta_raiz, rel)
+        except Exception as e:
+            rel["avisos"].append(f"ERRO ao copiar vídeos/imagens soltos: {e}")
     finally:
         shutil.rmtree(pasta_tmp, ignore_errors=True)
 
-    reconheceu = bancos_ok or achado["csvs"] or achado["projetos"] or achado["raizes"]
+    reconheceu = bancos_ok or achado["csvs"] or achado["projetos"] or achado["raizes"] or rel["midias"] or rel["midia_ja"]
     linhas = [f"Recuperação em {datetime.now():%d/%m/%Y %H:%M}", ""]
     if reconheceu:
         rel["avisos"] += _guardar_importados(raiz)
@@ -496,16 +644,19 @@ def recuperar(pasta_raiz, db, trava, registrar, dias_expirar=7):
             if rel["planilha"] else "Planilha: nenhum visitante nos bancos antigos",
             f"Mensagens do chat: {rel['chat']}   Ajustes que faltavam: {rel['ajustes']}",
             f"Slides: {rel['projeto'] or 'nenhum projecao.json encontrado'}",
-            f"Backups da projeção: {rel['backups']}   Vídeos/imagens/ferramentas copiados: {rel['midias']}",
+            f"Biblioteca: {rel['midias']} vídeo(s)/imagem(ns) copiados, {rel['biblioteca']} item(ns) novos com nome e ajustes"
+            + (f", {rel['midia_ja']} já estavam aqui" if rel["midia_ja"] else ""),
+            f"Backups da projeção: {rel['backups']}   Ferramentas (ffmpeg): {rel['ferramentas']}",
             "", "O que foi usado está em _importados (nada foi apagado)."]
         resumo = (f"Backup recuperado: {rel['visitantes']} visitante(s) novo(s), {rel['ja_tinha']} já existiam, "
-                  f"{rel['midias']} arquivo(s) de mídia, {rel['chat']} mensagem(ns), {rel['ajustes']} ajuste(s). "
+                  f"biblioteca: {rel['midias']} vídeo(s)/imagem(ns) novos ({rel['midia_ja']} já existiam), "
+                  f"{rel['chat']} mensagem(ns), {rel['ajustes']} ajuste(s). "
                   f"Slides: {rel['projeto'] or 'nenhum'}.")
         ok = True
     else:
         linhas += ["NADA FOI RECONHECIDO. Os arquivos continuam na pasta.",
                    "Procurei: visitantes.db (ou outro banco .db com visitantes), projecao.json, biblioteca\\midia,",
-                   "arquivos .zip e planilhas .csv exportadas pelo Painel.", "", "Arquivos que encontrei:"]
+                   "vídeos e imagens, arquivos .zip e planilhas .csv exportadas pelo Painel.", "", "Arquivos que encontrei:"]
         linhas += [f"  {v}" for v in achado["vistos"]] or ["  (nenhum)"]
         resumo = ("Nada reconhecido na pasta RECUPERAR-BACKUP. Copie a pasta antiga que tem dados\\visitantes.db "
                   "(veja RELATORIO.txt).")
@@ -517,5 +668,6 @@ def recuperar(pasta_raiz, db, trava, registrar, dias_expirar=7):
         f.write(texto)
     registrar(resumo)
     estado["ultimo"] = {"em": datetime.now().isoformat(timespec="seconds"), "resumo": resumo, "relatorio": texto,
-                        "ok": ok, "visitantes": rel["visitantes"], "jaTinha": rel["ja_tinha"]}
+                        "ok": ok, "visitantes": rel["visitantes"], "jaTinha": rel["ja_tinha"], "midias": rel["midias"],
+                        "slides": rel["projeto"].startswith("slides antigos restaurados")}
     return estado["ultimo"]
