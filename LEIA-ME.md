@@ -55,6 +55,17 @@ O app baixa, confere o arquivo (SHA-256), troca o .exe e reinicia em ~10 s. Para
 
 ---
 
+## 0.0000 Versão 2.0.10: ajustes pelo celular e "pendente"
+
+- **Aba Ajustes no celular** (link da internet): entre com a **senha de administrador** e troque título,
+  prazo, idade de adulto, cultos, senha da recepção e senha de administrador — sem estar no PC.
+- Cada mudança fica **Pendente** até o PC receber; quando o programa abre no PC ela vira
+  **Aplicado no PC** (ou **Recusado pelo PC**, com o motivo). O PC confere tudo de novo antes de aplicar.
+- Senhas: o celular manda só o código (hash) da senha nova; a nuvem apaga esse código assim que o PC confirma.
+  Quando a senha da recepção nova chega ao PC, os outros celulares entram com ela (o que trocou entra sozinho).
+- **Visitantes:** "✓ No PC" (já chegou), "Pendente · nuvem" (esperando o PC ligar) e
+  "Pendente · celular" (guardado no celular sem internet), com o total de pendentes em cima da lista.
+
 ## 0.000 Versão 2.0.9: uma janela só, com abas, e abertura rápida
 
 - **Abas:** Painel, Studio, Ajustes e Formulário abrem em abas da MESMA janela (como no navegador).
