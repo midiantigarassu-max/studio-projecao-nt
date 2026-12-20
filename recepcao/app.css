@@ -118,8 +118,22 @@ a { color: var(--azul-claro); }
 .lista .quem span { font-size: 12px; color: var(--mudo); }
 .onde { font-size: 12px; font-weight: 700; white-space: nowrap; }
 .onde[data-onde="pc"] { color: #86efac; }
-.onde[data-onde="nuvem"] { color: #93c5fd; }
-.onde[data-onde="fila"] { color: #fcd34d; }
+.onde[data-onde="nuvem"], .onde[data-onde="fila"] { color: #fcd34d; padding: 2px 8px; border-radius: 99px; background: #3a2a0a; border: 1px solid #a16207; }
+.pendentes-aviso { margin: 0; padding: 10px 12px; border-radius: 12px; background: #2a1f08; border: 1px solid #a16207; color: #fde68a; font-size: 13px; }
+.aj-tag { padding: 2px 9px; border-radius: 99px; font-size: 12px; font-weight: 800; background: #3a2a0a; border: 1px solid #a16207; color: #fcd34d; }
+.aj-cultos { display: flex; flex-direction: column; gap: 8px; }
+.aj-card { padding: 14px; gap: 10px; }
+.aj-culto { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px; grid-template-areas: "nome nome nome" "dia hora apagar";
+  gap: 6px; align-items: center; padding-bottom: 10px; border-bottom: 1px solid var(--linha); }
+.aj-culto > :nth-child(1) { grid-area: nome; } .aj-culto > :nth-child(2) { grid-area: dia; }
+.aj-culto > :nth-child(3) { grid-area: hora; } .aj-culto > :nth-child(4) { grid-area: apagar; }
+.aj-culto select, .aj-culto input { min-width: 0; width: 100%; }
+.aj-estado { font-size: 12px; font-weight: 800; white-space: nowrap; padding: 2px 8px; border-radius: 99px; border: 1px solid; }
+.aj-estado[data-estado="pendente"] { color: #fcd34d; background: #3a2a0a; border-color: #a16207; }
+.aj-estado[data-estado="aplicado"] { color: #86efac; background: #0f2e1d; border-color: #15803d; }
+.aj-estado[data-estado="recusado"] { color: #fca5a5; background: #3a1212; border-color: #b91c1c; }
+.aj-estado[data-estado="substituido"], .aj-estado[data-estado="expirado"] { color: var(--mudo); border-color: var(--linha); }
+.aj-campo { gap: 4px; font-size: 12px; color: var(--mudo); flex: 1; min-width: 0; }
 .vazio { margin: 0; padding: 18px 14px; color: var(--mudo); font-size: 14px; text-align: center; }
 
 .numeros { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
