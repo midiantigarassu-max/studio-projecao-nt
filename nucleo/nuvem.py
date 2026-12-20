@@ -114,6 +114,10 @@ def credencial():
 
 
 def ligada():
+    # Nos testes automáticos do GitHub (ou com STUDIO_NT_SEM_NUVEM=1) o app não fala com a nuvem de verdade:
+    # sem isso, cada montagem deixava um "PC pedindo para ligar" no Painel da igreja.
+    if os.environ.get("GITHUB_ACTIONS") == "true" or os.environ.get("STUDIO_NT_SEM_NUVEM") == "1":
+        return False
     return (S.ler_cfg("nuvem_ligada") or "sim") == "sim"
 
 
