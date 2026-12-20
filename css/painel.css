@@ -135,6 +135,10 @@ body:has(.pn) { min-height: 100vh; }
 .nv-status i { width: 10px; height: 10px; border-radius: 99px; background: #64748b; flex: none; }
 .nv-status--verde i { background: #22c55e; box-shadow: 0 0 0 4px #22c55e33; }
 .nv-status--ambar i { background: #f59e0b; }
+.nv-status--vermelho i { background: #ef4444; }
+.pn-relatorio { margin: 8px 0; }
+.pn-relatorio summary { cursor: pointer; font-size: .85rem; opacity: .8; }
+.pn-relatorio pre { white-space: pre-wrap; font-size: .78rem; max-height: 240px; overflow: auto; background: rgba(127,127,127,.12); padding: 10px; border-radius: 8px; }
 .nv-acoes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .nv-chave { margin-top: 10px; padding: 12px; border-radius: 12px; border: 1px solid #2563eb; background: #0a1222; }
 .nv-chave code { display: block; margin: 8px 0; padding: 10px; border-radius: 8px; background: #05070f; overflow-wrap: anywhere; user-select: all; font-size: 14px; }

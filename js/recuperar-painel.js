@@ -22,21 +22,30 @@ export async function iniciarRecuperar(caixa) {
   let info;
   try { info = await pedir('/api/recuperar'); } catch { caixa.closest('section')?.remove(); return; }
   const esperando = info.esperando || [];
+  const ult = info.ultimo;
   caixa.replaceChildren(...[
-    el('p', { class: 'cartao__sub' }, 'Para trazer dados de uma instalação antiga: copie a pasta antiga inteira para dentro de ',
-      el('code', {}, info.pasta), ' e reinicie o programa. Nada do que existe hoje é apagado.'),
+    el('p', { class: 'cartao__sub' }, 'Para trazer dados de uma instalação antiga, copie para dentro de ',
+      el('code', {}, info.pasta),
+      ' a pasta antiga inteira, só a pasta "dados", só o arquivo visitantes.db, um .zip ou planilhas .csv. ',
+      'Depois clique em "Recuperar agora". Nada do que existe hoje é apagado.'),
     esperando.length ? el('p', { class: 'nv-status nv-status--ambar', role: 'status' }, el('i', { 'aria-hidden': 'true' }),
       `Esperando para recuperar: ${esperando.join(', ')}`) : null,
-    info.ultimo ? el('p', { class: 'nv-status nv-status--verde', role: 'status' }, el('i', { 'aria-hidden': 'true' }),
-      `${info.ultimo.resumo} (${new Date(info.ultimo.em).toLocaleString('pt-BR')})`) : null,
+    ult ? el('p', { class: `nv-status ${ult.ok === false ? 'nv-status--vermelho' : 'nv-status--verde'}`, role: 'status' },
+      el('i', { 'aria-hidden': 'true' }), `${ult.resumo} (${new Date(ult.em).toLocaleString('pt-BR')})`) : null,
+    ult?.relatorio ? el('details', { class: 'pn-relatorio' }, el('summary', {}, 'Ver relatório'),
+      el('pre', {}, ult.relatorio)) : null,
     el('div', { class: 'nv-acoes' },
       el('button', { type: 'button', class: 'botao', onclick: async () => { try { await pedir('/api/recuperar/abrir-pasta', {}); } catch (e) { alert(e.message); } } }, 'Abrir a pasta RECUPERAR-BACKUP'),
-      esperando.length ? el('button', { type: 'button', class: 'botao', onclick: async () => {
+      el('button', { type: 'button', class: 'botao botao--primario', disabled: esperando.length ? null : 'disabled', onclick: async (ev) => {
+        const b = ev.currentTarget;
+        b.disabled = true; b.textContent = 'Recuperando…';
         try {
           const r = await pedir('/api/recuperar/agora', {});
-          alert(r.ultimo ? `${r.ultimo.resumo}\n\nFeche e abra o programa para os slides e vídeos aparecerem.` : 'Nada para recuperar.');
-          iniciarRecuperar(caixa);
+          if (!r.ultimo) alert('A pasta RECUPERAR-BACKUP está vazia.');
+          else if (r.reiniciar) alert(`${r.ultimo.resumo}\n\nFeche e abra o programa para os slides e vídeos aparecerem.`);
+          else alert(r.ultimo.resumo);
         } catch (e) { alert(e.message); }
-      } }, 'Recuperar agora') : null),
+        iniciarRecuperar(caixa);
+      } }, 'Recuperar agora')),
   ].filter(Boolean));
 }
