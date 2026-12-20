@@ -373,7 +373,10 @@ async function vincularPc({ request, db }) {
 
   // Já aprovado por outro PC e esperando o token? Confere o código e entrega.
   if (row && row.aprovado === 1 && !row.token_hash) {
-    if (String(d.codigo || '') !== String(row.codigo || '')) throw new Erro(403, 'Código de vínculo diferente.');
+    // O PC reiniciou depois de aprovado e esqueceu o código: devolve o mesmo código para ele buscar o token
+    if (String(d.codigo || '') !== String(row.codigo || '')) {
+      return json({ pendente: true, codigo: row.codigo, adminSal: admin?.sal || null, iteracoes: admin?.iteracoes || 200000 });
+    }
     return entregarToken();
   }
   // Pedido novo (ou renovado): o PC mostra o código; um PC já ligado aprova. Um PC que perdeu o token
