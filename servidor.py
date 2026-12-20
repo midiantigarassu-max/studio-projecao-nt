@@ -1704,8 +1704,7 @@ def r_nuvem_gerar_chave(h):
 def r_recuperar(h):
     h.exigir_este_computador()
     pasta = recuperar.pasta_recuperar(PASTA)
-    conteudo = [n for n in os.listdir(pasta) if n not in ("LEIA-ME.txt", "RELATORIO.txt", "_importados")]
-    h.responder_json({"pasta": pasta, "esperando": conteudo, "ultimo": recuperar.estado["ultimo"]})
+    h.responder_json({"pasta": pasta, "esperando": recuperar.esperando(pasta), "ultimo": recuperar.estado["ultimo"]})
 
 
 def r_recuperar_abrir(h):
@@ -1725,12 +1724,12 @@ def r_recuperar_agora(h):
     """Junta agora o que estiver na pasta. Slides e vídeos entram ao reiniciar o programa."""
     h.exigir_este_computador()
     try:
-        r = recuperar.recuperar(PASTA, db, trava_db, registrar)
+        r = recuperar.recuperar(PASTA, db, trava_db, registrar, dias_expirar())
     except Exception as e:
         raise ErroPedido(HTTPStatus.INTERNAL_SERVER_ERROR, f"Não foi possível recuperar: {e}")
     if r:
         avisar("mudou")
-    h.responder_json({"ok": True, "ultimo": r, "reiniciar": bool(r)})
+    h.responder_json({"ok": True, "ultimo": r, "reiniciar": bool(r and r.get("ok"))})
 
 
 def r_app_janela(h):
@@ -1986,7 +1985,7 @@ def main():
 
     # Pasta antiga colocada em RECUPERAR-BACKUP? Junta tudo antes de carregar slides e biblioteca.
     try:
-        recuperar.recuperar(PASTA, db, trava_db, registrar)
+        recuperar.recuperar(PASTA, db, trava_db, registrar, dias_expirar())
     except Exception as e:
         registrar(f"Recuperação de backup falhou: {e}")
 
