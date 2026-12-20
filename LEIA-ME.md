@@ -55,6 +55,17 @@ O app baixa, confere o arquivo (SHA-256), troca o .exe e reinicia em ~10 s. Para
 
 ---
 
+## 0.000 Versão 2.0.9: uma janela só, com abas, e abertura rápida
+
+- **Abas:** Painel, Studio, Ajustes e Formulário abrem em abas da MESMA janela (como no navegador).
+  Botão **+** abre outra página. Atalhos: `Ctrl+Tab` (próxima aba), `Ctrl+1…4`, `Ctrl+W` (fecha; o Painel fica).
+  Só a tela de projeção, quando aberta por aqui, fica numa janela separada (para ir ao outro monitor).
+- **Abre na hora:** a janela aparece com "Abrindo…" enquanto o sistema liga. Na 1ª vez, a camada de
+  projeção é instalada 90 s depois de abrir (não pesa mais a abertura).
+- **Sem janela preta:** abra sempre pelo `StudioProjecaoNT.exe`. Na 1ª vez ele cria o atalho
+  **Studio de Projeção NT** na área de trabalho. O `INICIAR_SISTEMA.bat` (versão antiga, com Python)
+  é o que mostrava a janela do CMD — apague o atalho antigo dele.
+
 ## 0.00 Versão 2.0.5: instalar em qualquer PC e ligar à nuvem sem chave
 
 **Instalar:** baixe `StudioProjecaoNT-Instalar.exe` nas Releases e instale (não precisa de administrador;
