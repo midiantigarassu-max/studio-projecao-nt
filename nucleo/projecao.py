@@ -341,6 +341,25 @@ def salvar_agora():
         marcar_sujo()
 
 
+def salvar_ja():
+    """Grava agora o que está na memória (antes de juntar um backup no disco)."""
+    marcar_sujo()
+    salvar_agora()
+
+
+def recarregar():
+    """Lê de novo slides e biblioteca do disco (depois de recuperar um backup) e avisa as telas."""
+    global rev_projeto
+    with trava:
+        carregar()
+        rev_projeto += 1
+        marcar_sujo()
+    publicar_projeto("recuperar")
+    canal.publicar({"tipo": "midia"})
+    verificar_vaivem()
+    atualizar_aovivo_por_edicao()
+
+
 def rotina_de_salvamento():
     while True:
         time.sleep(0.5)

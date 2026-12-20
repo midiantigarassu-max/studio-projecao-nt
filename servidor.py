@@ -1721,15 +1721,18 @@ def r_recuperar_abrir(h):
 
 
 def r_recuperar_agora(h):
-    """Junta agora o que estiver na pasta. Slides e vídeos entram ao reiniciar o programa."""
+    """Junta agora o que estiver na pasta: visitantes, slides e biblioteca entram na hora (sem reiniciar)."""
     h.exigir_este_computador()
     try:
+        projecao.salvar_ja()  # o que está na memória vai para o disco antes de juntar
         r = recuperar.recuperar(PASTA, db, trava_db, registrar, dias_expirar())
+        if r and r.get("ok"):
+            projecao.recarregar()  # sem isso, a memória antiga sobrescreveria a biblioteca e os slides juntados
     except Exception as e:
         raise ErroPedido(HTTPStatus.INTERNAL_SERVER_ERROR, f"Não foi possível recuperar: {e}")
     if r:
         avisar("mudou")
-    h.responder_json({"ok": True, "ultimo": r, "reiniciar": bool(r and r.get("ok"))})
+    h.responder_json({"ok": True, "ultimo": r, "reiniciar": False})
 
 
 def r_app_janela(h):
