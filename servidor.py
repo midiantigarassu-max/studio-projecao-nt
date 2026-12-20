@@ -586,6 +586,7 @@ def abrir_no_navegador(url, navegador=None, avisar_se_faltar=False):
 
 RE_ID = re.compile(r"^/api/visitantes/([0-9a-f-]{36})$")
 RE_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+PAGINAS_SO_DO_SISTEMA = {"/", "/index.html", "/painel.html", "/operacao.html", "/app.html"}
 EXT_BLOQUEADAS = (".py", ".pyc", ".bat", ".cmd", ".ini", ".command", ".log", ".json", ".db", ".txt", ".md")
 PASTAS_BLOQUEADAS = [os.path.normcase(os.path.join(base, n)) for base in {PASTA_APP, PASTA} for n in
                      ("dados", "nucleo", "camada-projecao", "biblioteca", "ferramentas", "__pycache__",
@@ -700,6 +701,12 @@ class Manipulador(SimpleHTTPRequestHandler):
     def end_headers(self):
         if not self.path.startswith("/api/"):
             self.send_header("Cache-Control", "no-cache")
+            # Páginas de operação/ajustes só podem ser mostradas dentro do próprio sistema (abas do app):
+            # nenhum site de fora consegue colocá-las num quadro para enganar o clique (clickjacking).
+            # A tela de projeção continua livre (OBS/vMix e o código HTML do Studio usam iframe).
+            if urlsplit(self.path).path in PAGINAS_SO_DO_SISTEMA:
+                self.send_header("X-Frame-Options", "SAMEORIGIN")
+                self.send_header("Content-Security-Policy", "frame-ancestors 'self'")
         super().end_headers()
 
     def pedido_confiavel(self, metodo, caminho):

@@ -1966,16 +1966,20 @@ def iniciar(contexto):
     verificar_vaivem()
 
 
+INSTALAR_DEPOIS_S = 90  # na 1ª vez, instala a camada só depois que o programa já abriu (não pesa a abertura)
+
+
 def depois_de_ligar(instalar_auto=True):
     """Chamado com o servidor já respondendo."""
-    if not camada_instalada() and instalar_auto and sistema.achar_npm() and \
-            os.path.isfile(os.path.join(PASTA_CAMADA, "package.json")):
-        instalar_camada()
     if projeto["prefs"].get("abrirProjecaoAoIniciar"):
         try:
             abrir_tela()
         except Exception as e:
             ctx.registrar(f"Projeção: não abriu a tela ao iniciar ({e}).")
+    if not camada_instalada() and instalar_auto and os.path.isfile(os.path.join(PASTA_CAMADA, "package.json")):
+        time.sleep(INSTALAR_DEPOIS_S)
+        if not camada_instalada() and not camada.get("instalando") and sistema.achar_npm():
+            instalar_camada()
 
 
 def encerrar():
