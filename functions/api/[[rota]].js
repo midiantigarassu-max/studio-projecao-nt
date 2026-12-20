@@ -3,6 +3,7 @@
 //  Site: https://cadastrar-recepcao.pages.dev  (os arquivos do app estão em /recepcao)
 //
 //  Celulares  → /api/estado, /api/login, /api/visitantes, /api/chat …  (sessão com senha da recepção)
+//  Ajustes    → /api/admin/…  (celular + senha de ADMINISTRADOR; as mudanças esperam o PC receber)
 //  PC (Studio) → /api/pc/sincronizar  (chave secreta CHAVE_PC, só no Cloudflare e no PC)
 //
 //  Ligações no Cloudflare (Pages › Settings):
@@ -35,6 +36,10 @@ const TABELAS = [
   // PCs ligados à nuvem (cada um com o seu token) e pedidos de vínculo
   `create table if not exists pcs (id text primary key, nome text, token_hash text, aprovado integer not null default 0,
      codigo text, pedido_em integer, criado integer not null, visto integer, ip text, versao text)`,
+  // Ajustes feitos pelo celular (administrador): ficam pendentes até o PC receber e confirmar
+  `create table if not exists ajustes (id integer primary key autoincrement, tipo text not null, dados text not null,
+     resumo text not null, estado text not null default 'pendente', mensagem text, aparelho text, criado integer not null, aplicado integer)`,
+  `create table if not exists sessoes_admin (hash text primary key, versao text not null, aparelho text, criado integer not null, expira integer not null)`,
   // Tentativas do PC que falharam (para diagnóstico remoto)
   `create table if not exists pc_falhas (id integer primary key autoincrement, criado integer not null, ip text, pc_id text,
      nome text, versao text, motivo text, chave_sha text)`,
@@ -293,6 +298,146 @@ async function enviarChat({ request, db, pc }) {
   return json({ id: r.id, ...m, criado_em: isoDe(m.criado) }, 201);
 }
 
+// ----------------------------- ajustes pelo celular (administrador) -----------------------------
+//
+// O celular entra com a senha de ADMINISTRADOR (PBKDF2 calculado no aparelho, igual ao login da recepção;
+// a nuvem só compara com o verificador que o PC mandou). Cada mudança vira um "ajuste pendente": o PC
+// recebe na próxima sincronização, valida de novo, aplica e devolve "aplicado" ou o motivo da recusa.
+// Senhas novas chegam aqui JÁ como hash PBKDF2 (sal novo, gerado no celular) e o hash é apagado da
+// nuvem assim que o PC confirma.
+
+const ADMIN_SESSAO_MS = 30 * 60000;   // sessão de administrador no celular: 30 min
+const ADMIN_TENTATIVAS_IP = 5;        // senhas de administrador erradas por IP a cada 15 min
+const ADMIN_TENTATIVAS_TOTAL = 20;    // e no total (contra tentativa espalhada em muitos IPs)
+const AJUSTES_TIPOS = ['config', 'cultos', 'senha_recepcao', 'senha_admin'];
+const RE_HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+const versaoAdmin = (admin) => (admin?.verif ? admin.verif.slice(0, 16) : '');
+
+async function sessaoAdmin(request, db) {
+  const m = /^([A-Za-z0-9_-]{20,100})$/.exec(request.headers.get('X-Admin') || '');
+  if (!m) return null;
+  const admin = await lerAdmin(db);
+  const hash = await sha256hex(m[1]);
+  const s = await db.prepare('select * from sessoes_admin where hash = ? and expira > ?').bind(hash, Date.now()).first();
+  if (!s || !versaoAdmin(admin) || s.versao !== versaoAdmin(admin)) return null; // senha de adm trocada: sai
+  return { ...s, hash };
+}
+
+async function exigirAdmin(request, db, pc) {
+  await exigirSessao(request, db, pc); // também precisa estar entrado na recepção
+  const s = await sessaoAdmin(request, db);
+  if (!s) throw Object.assign(new Erro(401, 'Entre de novo com a senha de administrador.'), { admin: true });
+  return s;
+}
+
+async function adminEstado({ request, db, pc }) {
+  await exigirSessao(request, db, pc);
+  const admin = await lerAdmin(db);
+  return json({ possivel: Boolean(admin?.verif), sal: admin?.sal || null, iteracoes: admin?.iteracoes || 200000,
+    sessao: Boolean(await sessaoAdmin(request, db)) });
+}
+
+async function adminLogin({ request, db, pc }) {
+  await exigirSessao(request, db, pc);
+  const ip = request.headers.get('CF-Connecting-IP') || 'desconhecido';
+  const janela = Math.floor(Date.now() / JANELA_MS);
+  const t = await db.prepare('insert into tentativas (ip, janela, n) values (?, ?, 1) on conflict(ip, janela) do update set n = n + 1 returning n')
+    .bind(`admin:${ip}`, janela).first();
+  const total = await db.prepare("select coalesce(sum(n), 0) as n from tentativas where ip like 'admin:%' and janela = ?").bind(janela).first();
+  if ((t && t.n > ADMIN_TENTATIVAS_IP) || total.n > ADMIN_TENTATIVAS_TOTAL) throw new Erro(429, 'Muitas tentativas. Espere 15 minutos.');
+  const admin = await lerAdmin(db);
+  if (!admin?.verif) throw new Erro(409, 'Crie a senha de administrador no PC da projeção primeiro.');
+  const d = await lerJson(request, 4096);
+  const h = String(d.h || '');
+  if (!/^[0-9a-f]{64}$/.test(h) || !(await iguais(await sha256hex(h), admin.verif))) {
+    await new Promise((r) => setTimeout(r, 700));
+    throw new Erro(401, 'Senha de administrador incorreta.');
+  }
+  await db.prepare('delete from tentativas where ip = ? and janela = ?').bind(`admin:${ip}`, janela).run();
+  const token = tokenAleatorio();
+  await db.prepare('insert into sessoes_admin (hash, versao, aparelho, criado, expira) values (?, ?, ?, ?, ?)')
+    .bind(await sha256hex(token), versaoAdmin(admin), aparelhoValido(d.aparelho), Date.now(), Date.now() + ADMIN_SESSAO_MS).run();
+  return json({ token, expiraEm: Date.now() + ADMIN_SESSAO_MS });
+}
+
+async function adminSair({ request, db }) {
+  const s = await sessaoAdmin(request, db);
+  if (s) await db.prepare('delete from sessoes_admin where hash = ?').bind(s.hash).run();
+  return json({ ok: true });
+}
+
+function validarAjuste(tipo, d) {
+  if (!AJUSTES_TIPOS.includes(tipo)) throw new Erro(400, 'Ajuste desconhecido.');
+  if (tipo === 'config') {
+    const titulo = limpar(d.titulo, 41);
+    const dias = Number(d.diasExpirar);
+    const idade = Number(d.idadeCrianca);
+    if (titulo.length < 1 || titulo.length > 40) throw new Erro(400, 'O título precisa ter de 1 a 40 caracteres.');
+    if (!Number.isInteger(dias) || dias < 1 || dias > 365) throw new Erro(400, 'O prazo precisa ser de 1 a 365 dias.');
+    if (!Number.isInteger(idade) || idade < 1 || idade > 21) throw new Erro(400, 'A idade de adulto precisa ser de 1 a 21.');
+    return { dados: { titulo, diasExpirar: dias, idadeCrianca: idade }, resumo: `Título "${titulo}" · prazo ${dias} dias · adulto a partir de ${idade} anos` };
+  }
+  if (tipo === 'cultos') {
+    if (!Array.isArray(d.cultos) || d.cultos.length > 30) throw new Erro(400, 'Lista de cultos inválida.');
+    const vistos = new Set();
+    const cultos = d.cultos.map((c, i) => {
+      const nome = limpar(c?.nome, 61);
+      const dia = Number(c?.dia);
+      const hora = String(c?.hora || '');
+      if (nome.length < 1 || nome.length > 60) throw new Erro(400, `Culto ${i + 1}: escreva o nome (até 60 letras).`);
+      if (nome.toLowerCase() === 'evento') throw new Erro(400, `Culto ${i + 1}: "Evento" já existe como opção fixa.`);
+      if (!Number.isInteger(dia) || dia < 0 || dia > 6) throw new Erro(400, `Culto ${i + 1}: escolha o dia da semana.`);
+      if (!RE_HORA.test(hora)) throw new Erro(400, `Culto ${i + 1}: horário inválido.`);
+      const k = `${nome.toLowerCase()}|${dia}`;
+      if (vistos.has(k)) throw new Erro(400, `"${nome}" aparece duas vezes no mesmo dia. Use nomes diferentes.`);
+      vistos.add(k);
+      return { nome, dia, hora };
+    }).sort((a, b) => a.dia - b.dia || a.hora.localeCompare(b.hora));
+    return { dados: { cultos }, resumo: `Cultos: ${cultos.length ? cultos.map((c) => `${c.nome} ${c.hora}`).join(', ') : 'nenhum'}` };
+  }
+  // Senhas: só o hash PBKDF2 (sal novo do celular) — a senha não sai do aparelho
+  if (!/^[0-9a-f]{32}$/.test(String(d.sal || '')) || !/^[0-9a-f]{64}$/.test(String(d.hash || ''))) throw new Erro(400, 'Senha inválida.');
+  return { dados: { sal: d.sal, hash: d.hash }, resumo: tipo === 'senha_recepcao' ? 'Senha da recepção trocada' : 'Senha de administrador trocada' };
+}
+
+async function adminListar({ request, db, pc }) {
+  await exigirAdmin(request, db, pc);
+  const linhas = (await db.prepare('select id, tipo, dados, resumo, estado, mensagem, criado, aplicado from ajustes order by id desc limit 30').all()).results;
+  const pendentes = {};
+  for (const l of linhas) {
+    if (l.estado === 'pendente' && !pendentes[l.tipo] && !l.tipo.startsWith('senha')) pendentes[l.tipo] = JSON.parse(l.dados);
+  }
+  return json({
+    pcOnline: Boolean(pc?.visto && Date.now() - pc.visto < PC_ONLINE_MS),
+    pcVistoHa: pc?.visto ? Math.round((Date.now() - pc.visto) / 1000) : null,
+    atual: {
+      titulo: pc?.config?.titulo || 'Boas-Vindas', cultos: pc?.config?.cultos || [],
+      idadeCrianca: pc?.config?.idadeCrianca || 18, diasExpirar: pc?.config?.diasExpirar || null,
+    },
+    pendentes,
+    historico: linhas.map((l) => ({ id: l.id, tipo: l.tipo, resumo: l.resumo, estado: l.estado, mensagem: l.mensagem,
+      criado: l.criado, aplicado: l.aplicado })),
+  });
+}
+
+async function adminAjustar({ request, db, pc }) {
+  const s = await exigirAdmin(request, db, pc);
+  const d = await lerJson(request, 16 * 1024);
+  const tipo = String(d.tipo || '');
+  const { dados, resumo } = validarAjuste(tipo, d.dados || {});
+  const n = await db.prepare("select count(*) as n from ajustes where estado = 'pendente'").first();
+  if (n.n >= 50) throw new Erro(503, 'Muitos ajustes esperando o PC. Ligue o programa no PC da projeção.');
+  const agora = Date.now();
+  // Um ajuste novo do mesmo tipo substitui o que ainda não chegou ao PC (o PC aplica só o último)
+  const [, r] = await db.batch([
+    db.prepare("update ajustes set estado = 'substituido', dados = '{}', aplicado = ? where tipo = ? and estado = 'pendente'").bind(agora, tipo),
+    db.prepare('insert into ajustes (tipo, dados, resumo, aparelho, criado) values (?, ?, ?, ?, ?) returning id')
+      .bind(tipo, JSON.stringify(dados), resumo, s.aparelho || '', agora),
+  ]);
+  return json({ ok: true, id: r.results[0]?.id, estado: 'pendente', pcOnline: Boolean(pc?.visto && agora - pc.visto < PC_ONLINE_MS) }, 201);
+}
+
 // ----------------------------- PCs: vínculo, autenticação e PC principal -----------------------------
 
 const PRINCIPAL_MS = 30000;     // o PC principal "segura" a vez por 30 s depois do último contato
@@ -439,6 +584,14 @@ async function sincronizarPc({ request, db, env, pc }) {
   if (confVis.length) lote.push(db.prepare(`delete from pendentes where id in (${marcas(confVis.length)})`).bind(...confVis));
   if (confCmd.length) lote.push(db.prepare(`delete from comandos where id in (${marcas(confCmd.length)})`).bind(...confCmd));
   if (confChat.length) lote.push(db.prepare(`update chat set entregue_pc = 1 where id in (${marcas(confChat.length)})`).bind(...confChat));
+  // Ajustes que o PC aplicou (ou recusou). O hash das senhas sai da nuvem aqui.
+  for (const r of (Array.isArray(d.ajustesResultado) ? d.ajustesResultado : []).slice(0, 50)) {
+    const id = Number(r?.id);
+    if (!Number.isInteger(id) || id <= 0) continue;
+    lote.push(db.prepare(`update ajustes set estado = ?, mensagem = ?, aplicado = ?,
+      dados = case when tipo like 'senha%' then '{}' else dados end where id = ? and estado = 'pendente'`)
+      .bind(r.ok ? 'aplicado' : 'recusado', r.ok ? null : limpar(r.erro, 200), agora, id));
+  }
 
   // 2) Situação do PC (e a senha da recepção como verificador)
   const novoPc = {
@@ -449,6 +602,7 @@ async function sincronizarPc({ request, db, env, pc }) {
       cultos: (Array.isArray(d.config?.cultos) ? d.config.cultos : []).slice(0, 30)
         .map((c) => ({ nome: limpar(c.nome, 60), dia: Number(c.dia), hora: limpar(c.hora, 5) })),
       idadeCrianca: Number(d.config?.idadeCrianca) || 18,
+      diasExpirar: Number(d.config?.diasExpirar) || null,
     },
     senha: d.senha && /^[0-9a-f]{64}$/.test(d.senha.verif || '') && /^[0-9a-f]{8,64}$/.test(d.senha.sal || '')
       ? { sal: d.senha.sal, verif: d.senha.verif, iteracoes: Number(d.senha.iteracoes) || 200000, numerica: d.senha.numerica !== false } : null,
@@ -473,18 +627,22 @@ async function sincronizarPc({ request, db, env, pc }) {
   lote.push(db.prepare('delete from comandos where criado < ?').bind(agora - GUARDAR_MS));
   lote.push(db.prepare('delete from chat where criado < ?').bind(agora - GUARDAR_MS));
   lote.push(db.prepare('delete from sessoes where expira < ?').bind(agora));
+  lote.push(db.prepare('delete from sessoes_admin where expira < ?').bind(agora));
+  lote.push(db.prepare("update ajustes set estado = 'expirado', dados = '{}' where estado = 'pendente' and criado < ?").bind(agora - GUARDAR_MS));
+  lote.push(db.prepare('delete from ajustes where criado < ?').bind(agora - 30 * DIA));
   lote.push(db.prepare('delete from presenca where visto < ?').bind(agora - 3600000));
   lote.push(db.prepare('delete from tentativas where janela < ?').bind(Math.floor(agora / JANELA_MS) - 4));
   await db.batch(lote);
 
   // 5) O que o PC precisa gravar
-  const [vis, cmds, chat, pres, pedidos, ligados] = await db.batch([
+  const [vis, cmds, chat, pres, pedidos, ligados, ajs] = await db.batch([
     db.prepare('select * from pendentes order by criado limit 200'),
     db.prepare('select * from comandos order by id limit 200'),
     db.prepare('select * from chat where da_nuvem = 1 and entregue_pc = 0 order by id limit 200'),
     db.prepare('select * from presenca where visto > ?').bind(agora - 30000),
     db.prepare('select id, nome, codigo, pedido_em from pcs where aprovado = 0 and pedido_em > ? order by pedido_em').bind(agora - PEDIDO_MS),
     db.prepare('select id, nome, visto, versao from pcs where aprovado = 1 order by visto desc limit 20'),
+    db.prepare("select id, tipo, dados, criado from ajustes where estado = 'pendente' order by id limit 20"),
   ]);
   return json({
     ok: true,
@@ -499,6 +657,7 @@ async function sincronizarPc({ request, db, env, pc }) {
     presenca: pres.results.map((p) => ({ aparelho: p.aparelho, nome: p.nome, lista: p.lista ? JSON.parse(p.lista) : null, vistoHa: Math.round((agora - p.visto) / 1000) })),
     pedidos: pedidos.results.map((x) => ({ pcId: x.id, nome: x.nome, codigo: x.codigo, pedidoHa: Math.round((agora - x.pedido_em) / 1000) })),
     pcs: ligados.results.map((x) => ({ pcId: x.id, nome: x.nome, versao: x.versao, vistoHa: x.visto ? Math.round((agora - x.visto) / 1000) : null, este: x.id === quem.pcId })),
+    ajustes: ajs.results.map((a) => ({ id: a.id, tipo: a.tipo, dados: JSON.parse(a.dados), criado: a.criado })),
     principal: true,
   });
 }
@@ -536,9 +695,14 @@ export async function onRequest(context) {
     if (caminho === '/api/nova' && metodo === 'POST') return await comandoLista(c, 'nova');
     if (caminho === '/api/chat' && metodo === 'GET') return await lerChat(c);
     if (caminho === '/api/chat' && metodo === 'POST') return await enviarChat(c);
+    if (caminho === '/api/admin/estado' && metodo === 'GET') return await adminEstado(c);
+    if (caminho === '/api/admin/login' && metodo === 'POST') return await adminLogin(c);
+    if (caminho === '/api/admin/sair' && metodo === 'POST') return await adminSair(c);
+    if (caminho === '/api/admin/ajustes' && metodo === 'GET') return await adminListar(c);
+    if (caminho === '/api/admin/ajustes' && metodo === 'POST') return await adminAjustar(c);
     throw new Erro(404, 'Não encontrado.');
   } catch (e) {
-    if (e instanceof Erro) return json({ erro: e.message, ...(e.vincular ? { vincular: true } : {}) }, e.status);
+    if (e instanceof Erro) return json({ erro: e.message, ...(e.vincular ? { vincular: true } : {}), ...(e.admin ? { admin: true } : {}) }, e.status);
     console.error(e);
     return json({ erro: 'Erro na nuvem. Tente de novo.' }, 500);
   }

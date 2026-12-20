@@ -1188,13 +1188,11 @@ def admin_config(h):
     })
 
 
-def admin_salvar_config(h):
-    h.exigir_admin()
-    dados = h.ler_json()
-    titulo = " ".join(str(dados.get("titulo", "")).split())
+def salvar_config(titulo, dias, idade, origem="PC"):
+    """Título, prazo e idade de adulto (do Painel do PC ou de um ajuste feito pelo celular)."""
+    titulo = " ".join(str(titulo or "").split())
     try:
-        dias = int(dados.get("diasExpirar"))
-        idade = int(dados.get("idadeCrianca"))
+        dias, idade = int(dias), int(idade)
     except (TypeError, ValueError):
         raise ErroPedido(HTTPStatus.BAD_REQUEST, "Preencha os números corretamente.")
     if not 1 <= len(titulo) <= 40:
@@ -1219,16 +1217,20 @@ def admin_salvar_config(h):
         limpar_expirados()
         avisar("mudou")
     avisar("config")
-    registrar("Ajustes salvos.")
+    registrar(f"Ajustes salvos{' pelo celular (nuvem)' if origem != 'PC' else ''}.")
+
+
+def admin_salvar_config(h):
+    h.exigir_admin()
+    dados = h.ler_json()
+    salvar_config(dados.get("titulo", ""), dados.get("diasExpirar"), dados.get("idadeCrianca"))
     h.responder_json({"ok": True})
 
 
 RE_HORA = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
-def admin_salvar_cultos(h):
-    h.exigir_admin()
-    lista = h.ler_json().get("cultos")
+def salvar_cultos(lista, origem="PC"):
     if not isinstance(lista, list) or len(lista) > 30:
         raise ErroPedido(HTTPStatus.BAD_REQUEST, "Lista de cultos inválida.")
     limpos, vistos = [], set()
@@ -1257,8 +1259,51 @@ def admin_salvar_cultos(h):
     limpos.sort(key=lambda c: (c["dia"], c["hora"]))
     gravar_cfg("cultos", json.dumps(limpos, ensure_ascii=False))
     avisar("config")
-    registrar(f"Lista de cultos salva ({len(limpos)}).")
+    registrar(f"Lista de cultos salva ({len(limpos)}){' pelo celular (nuvem)' if origem != 'PC' else ''}.")
+    return limpos
+
+
+def admin_salvar_cultos(h):
+    h.exigir_admin()
+    limpos = salvar_cultos(h.ler_json().get("cultos"))
     h.responder_json({"ok": True, "cultos": limpos})
+
+
+RE_HEX32 = re.compile(r"^[0-9a-f]{32}$")
+RE_HEX64 = re.compile(r"^[0-9a-f]{64}$")
+
+
+def definir_senha_por_hash(tipo, sal, hash_):
+    """Senha nova feita no celular: chega só o PBKDF2 (sal novo, 200 mil voltas, igual ao gerar_hash)."""
+    if tipo not in ("recepcao", "admin") or not RE_HEX32.match(str(sal or "")) or not RE_HEX64.match(str(hash_ or "")):
+        raise ErroPedido(HTTPStatus.BAD_REQUEST, "Senha inválida.")
+    if tipo == "admin" and not admin_configurado():
+        raise ErroPedido(HTTPStatus.CONFLICT, "Crie a senha de administrador no PC primeiro.")
+    gravar_cfg(f"senha_{tipo}", f"pbkdf2${sal}${hash_}")
+    gravar_cfg(f"senha_{tipo}_numerica", "sim")
+    if tipo == "recepcao":
+        encerrar_sessoes("recepcao")
+        avisar("sessoes")
+        avisar("config")
+        registrar("Senha da recepção alterada pelo celular (nuvem).")
+    else:
+        encerrar_sessoes("admin")
+        registrar("Senha de administrador alterada pelo celular (nuvem).")
+
+
+def aplicar_ajuste_remoto(tipo, dados):
+    """Ajuste feito pelo celular (nuvem) e recebido agora. Valida de novo aqui: o PC é quem manda."""
+    dados = dados if isinstance(dados, dict) else {}
+    if tipo == "config":
+        salvar_config(dados.get("titulo"), dados.get("diasExpirar"), dados.get("idadeCrianca"), origem="nuvem")
+    elif tipo == "cultos":
+        salvar_cultos(dados.get("cultos"), origem="nuvem")
+    elif tipo == "senha_recepcao":
+        definir_senha_por_hash("recepcao", dados.get("sal"), dados.get("hash"))
+    elif tipo == "senha_admin":
+        definir_senha_por_hash("admin", dados.get("sal"), dados.get("hash"))
+    else:
+        raise ErroPedido(HTTPStatus.BAD_REQUEST, "Ajuste desconhecido.")
 
 
 def admin_senha_recepcao(h):
