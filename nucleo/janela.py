@@ -1,37 +1,38 @@
 """
-janela.py — o app abre na PRÓPRIA janela (sem Chrome/Edge com abas e barra de endereço).
+janela.py — o app abre na PRÓPRIA janela (sem Chrome/Edge com barra de endereço), com ABAS.
 
 Usa o pywebview com o motor do Windows (Microsoft Edge WebView2, que já vem no Windows 10/11).
 Se não der (WebView2 faltando, modo script sem pywebview), o sistema volta a abrir no navegador.
 
-  • A janela principal (Painel) ao ser fechada some para perto do relógio: o sistema continua
-    ligado para os celulares. Para desligar: ícone perto do relógio › Desligar, ou no Painel.
-  • Studio, Ajustes e outras páginas abrem em janelas próprias (uma de cada; se já estiver aberta,
-    só vem para a frente).
+  • Uma janela só: Painel, Studio, Recepção e ajustes abrem em abas (app.html), como no navegador.
+  • A janela aparece na hora, com "Abrindo…", enquanto o sistema termina de ligar.
+  • Fechar a janela some para perto do relógio: o sistema continua ligado para os celulares.
+    Para desligar: ícone perto do relógio › Desligar, ou no Painel.
+  • Só a tela de projeção (se aberta por aqui) fica numa janela separada, para ir ao outro monitor.
 """
 
+import json
 import os
 import threading
-import time
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 webview = None
-_janelas = {}          # caminho da página -> janela
 _principal = None
-_pronto = threading.Event()
+_separadas = {}        # tela de projeção aberta por aqui (janela própria)
+_pronto = threading.Event()     # a página das abas já carregou
 _pendentes = []
 _trava = threading.Lock()
-_ao_esconder = None    # avisa (ícone da bandeja) quando a janela principal vai para perto do relógio
+_ao_esconder = None    # avisa (ícone da bandeja) quando a janela vai para perto do relógio
 _saindo = False
+_base = None           # http://127.0.0.1:PORTA
 
-TITULOS = {
-    "/painel.html": "Studio de Projeção NT — Painel",
-    "/operacao.html": "Studio de Projeção NT",
-    "/index.html": "Visitantes — Recepção e Ajustes",
-    "/": "Visitantes — Recepção e Ajustes",
-    "/recepcao/": "Recepção de visitantes",
-}
-TAMANHOS = {"/painel.html": (1180, 820), "/operacao.html": (1500, 900)}
+CARREGANDO = """<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><style>
+html,body{margin:0;height:100%;background:#05070f;color:#e6ebff;font:15px "Segoe UI",system-ui,sans-serif}
+body{display:grid;place-items:center}div{text-align:center}
+i{display:block;width:34px;height:34px;margin:0 auto 18px;border:3px solid #24304f;border-top-color:#3b82f6;
+border-radius:50%;animation:g .8s linear infinite}@keyframes g{to{transform:rotate(360deg)}}
+p{margin:6px 0;color:#93a0c8}b{font-size:18px}
+</style></head><body><div><i></i><b>Studio de Projeção NT</b><p id="m">Abrindo…</p></div></body></html>"""
 
 
 def disponivel():
@@ -52,14 +53,27 @@ class Api:
         abrir(str(url))
         return True
 
+    def janela_separada(self, url):
+        _janela_separada(str(url))
+        return True
 
-def _caminho(url):
-    p = urlsplit(url).path or "/"
-    return p if p in TITULOS else ("/recepcao/" if p.startswith("/recepcao") else p)
+    def maximizar(self):
+        try:
+            _principal.maximize()
+        except Exception:
+            pass
+        return True
+
+
+def _url_abas(url):
+    """http://127.0.0.1:8080/operacao.html -> http://127.0.0.1:8080/app.html?abrir=%2Foperacao.html"""
+    p = urlsplit(url)
+    pagina = (p.path or "/painel.html") + (f"?{p.query}" if p.query else "") + (f"#{p.fragment}" if p.fragment else "")
+    return f"{p.scheme}://{p.netloc}/app.html?abrir={quote(pagina, safe='')}"
 
 
 def _ao_fechar_principal():
-    # Fechar a janela principal só esconde: o sistema continua ligado (celulares, projeção).
+    # Fechar a janela só esconde: o sistema continua ligado (celulares, projeção).
     if _saindo:
         return True
     try:
@@ -74,44 +88,55 @@ def _ao_fechar_principal():
     return False
 
 
-def _criar(url):
-    global _principal
-    cam = _caminho(url)
-    w, h = TAMANHOS.get(cam, (1200, 820))
-    janela = webview.create_window(TITULOS.get(cam, "Studio de Projeção NT"), url, width=w, height=h,
-                                   min_size=(760, 520), background_color="#05070f", js_api=Api(),
-                                   maximized=cam == "/operacao.html", text_select=True)
-    _janelas[cam] = janela
+def _carregou():
+    try:
+        atual = _principal.get_current_url() or ""
+    except Exception:
+        atual = ""
+    if urlsplit(atual).path == "/app.html":
+        _pronto.set()
+        with _trava:
+            fila = list(_pendentes)
+            _pendentes.clear()
+        for u in fila:
+            abrir(u)
 
-    def fechou():
-        if _janelas.get(cam) is janela:
-            _janelas.pop(cam, None)
-    janela.events.closed += fechou
-    if _principal is None:
-        _principal = janela
-        janela.events.closing += _ao_fechar_principal
-    return janela
+
+def _janela_separada(url):
+    existente = _separadas.get("projecao")
+    try:
+        if existente is not None:
+            existente.load_url(url)
+            existente.restore()
+            existente.show()
+            return
+        j = webview.create_window("Tela de projeção — Studio de Projeção NT", url, width=1280, height=760,
+                                  background_color="#000000", js_api=Api())
+        _separadas["projecao"] = j
+
+        def fechou():
+            if _separadas.get("projecao") is j:
+                _separadas.pop("projecao", None)
+        j.events.closed += fechou
+    except Exception:
+        pass
 
 
 def abrir(url):
-    """Abre (ou traz para a frente) a janela desta página. Pode ser chamada de qualquer thread."""
-    if not _pronto.is_set():
+    """Abre (ou mostra) a página numa aba da janela do app. Pode ser chamada de qualquer thread."""
+    if urlsplit(url).path.startswith(("/projecao.html", "/tela")):
+        _janela_separada(url)
+        return True
+    if _principal is None or not _pronto.is_set():
         with _trava:
             _pendentes.append(url)
         return True
-    cam = _caminho(url)
-    existente = _janelas.get(cam)
     try:
-        if existente is not None:
-            if existente is _principal:
-                existente.show()
-            atual = existente.get_current_url() or ""
-            if urlsplit(atual).path != urlsplit(url).path or urlsplit(url).query or urlsplit(url).fragment:
-                existente.load_url(url)
-            existente.restore()
-            existente.show()
-            return True
-        _criar(url)
+        _principal.show()
+        _principal.restore()
+        p = urlsplit(url)
+        pagina = (p.path or "/") + (f"?{p.query}" if p.query else "") + (f"#{p.fragment}" if p.fragment else "")
+        _principal.evaluate_js(f"window.abasApp && window.abasApp.abrir({json.dumps(pagina)})")
         return True
     except Exception:
         return False
@@ -130,29 +155,38 @@ def encerrar():
     """Fecha todas as janelas (o loop do webview termina e o app sai)."""
     global _saindo
     _saindo = True
-    for j in list(_janelas.values()):
+    for j in [*_separadas.values(), _principal]:
         try:
-            j.destroy()
+            if j is not None:
+                j.destroy()
         except Exception:
             pass
 
 
-def executar(url_inicial, pasta_dados, ao_esconder=None):
-    """Roda o laço das janelas (precisa ser na thread principal). Devolve quando tudo fechar.
+def executar(esperar_url, pasta_dados, ao_esconder=None, maximizada=False):
+    """Mostra a janela NA HORA (tela "Abrindo…") e carrega as abas quando o sistema responder.
+
+    esperar_url(): bloqueia até o sistema ligar e devolve a URL da página de início (ou None se falhou).
+    Roda o laço das janelas (precisa ser na thread principal). Devolve quando tudo fechar.
     Lança exceção se o WebView2 não funcionar (quem chama volta para o navegador)."""
-    global _ao_esconder
+    global _ao_esconder, _principal
     _ao_esconder = ao_esconder
-    _criar(url_inicial)
+    _principal = webview.create_window("Studio de Projeção NT", html=CARREGANDO, width=1320, height=860,
+                                       min_size=(760, 520), background_color="#05070f", js_api=Api(),
+                                       maximized=maximizada, text_select=True)
+    _principal.events.closing += _ao_fechar_principal
+    _principal.events.loaded += _carregou
 
     def ao_iniciar():
-        _pronto.set()
-        time.sleep(0.2)
-        with _trava:
-            fila = list(_pendentes)
-            _pendentes.clear()
-        for u in fila:
-            if _caminho(u) != _caminho(url_inicial):
-                abrir(u)
+        url = esperar_url()
+        if not url:
+            try:
+                _principal.evaluate_js("document.getElementById('m').textContent="
+                                       "'Não foi possível ligar o sistema. Feche e abra de novo.'")
+            except Exception:
+                pass
+            return
+        _principal.load_url(_url_abas(url))
 
     # O motor do Edge guarda localStorage (preferências do Studio) nesta pasta, junto dos dados.
     perfil = os.path.join(pasta_dados, "janela-app")

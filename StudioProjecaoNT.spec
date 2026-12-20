@@ -21,7 +21,7 @@ for pacote in ("webview", "clr_loader", "pythonnet"):
     except Exception:
         pass
 
-PAGINAS = ["index.html", "operacao.html", "painel.html", "projecao.html"]
+PAGINAS = ["index.html", "operacao.html", "painel.html", "projecao.html", "app.html"]
 datas = [(p, ".") for p in PAGINAS]
 datas += [("config.ini", ".")]
 datas += [("css", "css"), ("js", "js"), ("assets", "assets"), ("recepcao", "recepcao")]

@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="pt-BR" translate="no">
+<head>
+  <meta charset="UTF-8">
+  <meta name="google" content="notranslate">
+  <title>Studio de Projeção NT</title>
+  <link rel="icon" href="assets/icons/favicon.svg" type="image/svg+xml">
+  <style>
+    :root { color-scheme: dark; --fundo: #05070f; --barra: #0b1020; --aba: #121a30; --aba-ativa: #1b2747;
+            --borda: #24304f; --texto: #e6ebff; --suave: #93a0c8; --azul: #3b82f6; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: var(--fundo); color: var(--texto);
+                 font: 13px/1.2 "Segoe UI", system-ui, sans-serif; overflow: hidden; }
+    .barra { display: flex; align-items: flex-end; gap: 2px; height: 40px; padding: 6px 8px 0; background: var(--barra);
+             border-bottom: 1px solid var(--borda); user-select: none; }
+    .abas { display: flex; gap: 2px; min-width: 0; flex: 1; overflow-x: auto; scrollbar-width: none; }
+    .abas::-webkit-scrollbar { display: none; }
+    .aba { display: flex; align-items: center; gap: 8px; min-width: 120px; max-width: 230px; height: 34px; padding: 0 6px 0 12px;
+           background: var(--aba); border: 1px solid var(--borda); border-bottom: 0; border-radius: 9px 9px 0 0;
+           color: var(--suave); cursor: pointer; font: inherit; text-align: left; flex: 0 1 230px; }
+    .aba:hover { color: var(--texto); }
+    .aba[aria-selected="true"] { background: var(--aba-ativa); color: var(--texto); box-shadow: inset 0 2px 0 var(--azul); }
+    .aba:focus-visible, .mais:focus-visible, .fechar:focus-visible { outline: 2px solid var(--azul); outline-offset: -2px; }
+    .aba img { width: 16px; height: 16px; flex: none; }
+    .aba .nome { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .fechar { display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 6px; background: none;
+              color: inherit; cursor: pointer; font-size: 16px; line-height: 1; flex: none; }
+    .fechar:hover { background: rgba(255, 255, 255, .1); }
+    .mais { position: relative; height: 30px; min-width: 30px; margin: 0 0 4px 4px; padding: 0 10px; border: 1px solid var(--borda);
+            border-radius: 8px; background: var(--aba); color: var(--texto); cursor: pointer; font: inherit; font-size: 16px; }
+    .menu { position: absolute; top: 40px; right: 8px; z-index: 5; min-width: 230px; padding: 6px; background: var(--aba);
+            border: 1px solid var(--borda); border-radius: 10px; box-shadow: 0 12px 30px rgba(0, 0, 0, .5); }
+    .menu button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border: 0; border-radius: 7px;
+                   background: none; color: var(--texto); cursor: pointer; font: inherit; text-align: left; }
+    .menu button:hover, .menu button:focus-visible { background: var(--aba-ativa); outline: none; }
+    .menu img { width: 16px; height: 16px; }
+    .menu small { margin-left: auto; color: var(--suave); }
+    main { position: absolute; inset: 40px 0 0 0; }
+    iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--fundo); }
+    iframe[hidden] { display: none; }
+  </style>
+</head>
+<body>
+  <div class="barra">
+    <div class="abas" role="tablist" aria-label="Páginas abertas" id="abas"></div>
+    <button class="mais" type="button" id="mais" aria-haspopup="menu" aria-expanded="false" title="Abrir página (Ctrl+T)">+</button>
+  </div>
+  <div class="menu" id="menu" role="menu" hidden></div>
+  <main id="paginas"></main>
+  <script>
+  // Abas do app: cada página do sistema abre numa aba desta mesma janela (como no navegador).
+  (function () {
+    'use strict';
+    var PAGINAS = [
+      { chave: 'painel', nome: 'Painel', url: '/painel.html', icone: 'assets/icons/favicon.svg', fixa: true, atalho: 'Ctrl+1' },
+      { chave: 'studio', nome: 'Studio', url: '/operacao.html', icone: 'assets/icons/projecao-64.png', atalho: 'Ctrl+2' },
+      { chave: 'ajustes', nome: 'Ajustes', url: '/index.html', icone: 'assets/icons/favicon.svg', atalho: 'Ctrl+3' },
+      { chave: 'celular', nome: 'Formulário', url: '/recepcao/', icone: 'recepcao/icone-192.png', atalho: 'Ctrl+4' },
+    ];
+    var abas = [];            // { chave, botao, quadro }
+    var ativa = null;
+    var elAbas = document.getElementById('abas');
+    var elPaginas = document.getElementById('paginas');
+    var elMenu = document.getElementById('menu');
+    var elMais = document.getElementById('mais');
+
+    function chaveDe(url) {
+      var p = new URL(url, location.href).pathname;
+      if (p === '/' || p === '/index.html') return 'ajustes';
+      if (p === '/painel.html') return 'painel';
+      if (p === '/operacao.html') return 'studio';
+      if (p.indexOf('/recepcao') === 0) return 'celular';
+      return 'p:' + p;
+    }
+    function info(chave) { return PAGINAS.filter(function (p) { return p.chave === chave; })[0]; }
+
+    function el(tag, attrs, filhos) {
+      var e = document.createElement(tag);
+      Object.keys(attrs || {}).forEach(function (k) {
+        if (k === 'onclick') e.addEventListener('click', attrs[k]);
+        else if (attrs[k] !== null && attrs[k] !== undefined) e.setAttribute(k, attrs[k]);
+      });
+      (filhos || []).forEach(function (f) { if (f) e.append(f); });
+      return e;
+    }
+
+    function selecionar(aba, focar) {
+      ativa = aba;
+      abas.forEach(function (a) {
+        var sim = a === aba;
+        a.botao.setAttribute('aria-selected', sim ? 'true' : 'false');
+        a.botao.tabIndex = sim ? 0 : -1;
+        a.quadro.hidden = !sim;
+      });
+      aba.botao.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      document.title = (aba.titulo || aba.nome) + ' — Studio de Projeção NT';
+      if (focar !== false) setTimeout(function () { try { aba.quadro.contentWindow.focus(); } catch (e) { /* ainda carregando */ } }, 0);
+    }
+
+    function fechar(aba) {
+      if (aba.fixa) return;
+      var i = abas.indexOf(aba);
+      abas.splice(i, 1);
+      aba.botao.remove();
+      aba.quadro.remove();
+      if (ativa === aba) selecionar(abas[Math.max(0, i - 1)]);
+    }
+
+    function nomeDaPagina(aba) {
+      try {
+        var t = (aba.quadro.contentDocument && aba.quadro.contentDocument.title) || '';
+        t = info(aba.chave) ? info(aba.chave).nome : t.split(' · ')[0].trim();  // páginas do sistema: nome fixo
+        if (t && t !== aba.titulo) {
+          aba.titulo = t;
+          aba.botao.querySelector('.nome').textContent = t;
+          aba.botao.title = t;
+          if (aba === ativa) document.title = t + ' — Studio de Projeção NT';
+        }
+      } catch (e) { /* página de fora: mantém o nome */ }
+    }
+
+    function ligarTeclas(aba) {
+      // As teclas das abas (Ctrl+Tab, Ctrl+W, Ctrl+1…4) também funcionam com o foco dentro da página
+      try { aba.quadro.contentWindow.addEventListener('keydown', teclas, true); } catch (e) { /* de fora */ }
+    }
+
+    function criar(url) {
+      var chave = chaveDe(url);
+      var p = info(chave) || { chave: chave, nome: 'Página', icone: 'assets/icons/favicon.svg' };
+      var id = 'aba-' + chave.replace(/[^a-z0-9]/gi, '');
+      var quadro = el('iframe', { src: url, title: p.nome, id: 'q-' + id, role: 'tabpanel', 'aria-labelledby': id,
+        allow: 'autoplay; fullscreen; clipboard-read; clipboard-write; display-capture' });
+      var aba = { chave: chave, nome: p.nome, fixa: !!p.fixa, quadro: quadro };
+      var fecharBtn = p.fixa ? null : el('span', { class: 'fechar', role: 'button', 'aria-label': 'Fechar ' + p.nome, title: 'Fechar (Ctrl+W)',
+        onclick: function (ev) { ev.stopPropagation(); fechar(aba); } }, ['×']);
+      aba.botao = el('button', { class: 'aba', type: 'button', role: 'tab', id: id, 'aria-controls': 'q-' + id, title: p.nome,
+        onclick: function () { selecionar(aba); } },
+        [el('img', { src: p.icone, alt: '' }), el('span', { class: 'nome' }, [p.nome]), fecharBtn]);
+      aba.botao.addEventListener('auxclick', function (ev) { if (ev.button === 1) fechar(aba); });  // botão do meio fecha
+      quadro.addEventListener('load', function () { nomeDaPagina(aba); ligarTeclas(aba); });
+      abas.push(aba);
+      // Ordem fixa das páginas conhecidas (Painel, Studio, Recepção, Celular); as outras no fim
+      var ordem = function (a) { var i = PAGINAS.indexOf(info(a.chave)); return i < 0 ? 99 : i; };
+      abas.sort(function (a, b) { return ordem(a) - ordem(b); });
+      abas.forEach(function (a) { elAbas.append(a.botao); });
+      elPaginas.append(quadro);
+      return aba;
+    }
+
+    /** Abre a página numa aba (ou só mostra a aba, se já estiver aberta). */
+    function abrir(url, focar) {
+      var alvo = new URL(url, location.href);
+      if (alvo.origin !== location.origin) { window.open(alvo.href, '_blank'); return; }
+      // A tela de projeção continua numa janela separada (para arrastar para o outro monitor)
+      if (/^\/(projecao\.html|tela)/.test(alvo.pathname)) {
+        try { window.pywebview.api.janela_separada(alvo.href); } catch (e) { window.open(alvo.href, '_blank'); }
+        return;
+      }
+      var chave = chaveDe(alvo.href);
+      var aba = abas.filter(function (a) { return a.chave === chave; })[0];
+      var caminho = alvo.pathname + alvo.search + alvo.hash;
+      if (!aba) aba = criar(caminho);
+      else if (alvo.search || alvo.hash) {
+        try {
+          var atual = aba.quadro.contentWindow.location;
+          if (atual.pathname + atual.search + atual.hash !== caminho) aba.quadro.src = caminho;
+        } catch (e) { aba.quadro.src = caminho; }
+      }
+      selecionar(aba, focar);
+      if (chave === 'studio') { try { window.pywebview.api.maximizar(); } catch (e) { /* fora do app */ } }
+    }
+
+    function vizinha(passo) {
+      var i = abas.indexOf(ativa);
+      selecionar(abas[(i + passo + abas.length) % abas.length]);
+    }
+
+    function teclas(ev) {
+      var ctrl = ev.ctrlKey || ev.metaKey;
+      if (ctrl && ev.key === 'Tab') { ev.preventDefault(); vizinha(ev.shiftKey ? -1 : 1); return; }
+      if (ctrl && !ev.shiftKey && !ev.altKey && /^[1-4]$/.test(ev.key)) { ev.preventDefault(); abrir(PAGINAS[+ev.key - 1].url); return; }
+      if (ctrl && (ev.key === 'w' || ev.key === 'W')) { ev.preventDefault(); if (ativa) fechar(ativa); return; }
+      if (ctrl && (ev.key === 't' || ev.key === 'T')) { ev.preventDefault(); abrirMenu(); return; }
+    }
+    document.addEventListener('keydown', function (ev) {
+      teclas(ev);
+      if (ev.defaultPrevented) return;
+      // Com o foco na barra de abas, F5/Ctrl+R não recarregam tudo: as teclas vão para a página aberta
+      // (no Studio, F5 é "Projetar").
+      var tecla = /^F\d{1,2}$/.test(ev.key) || ev.key === 'PageUp' || ev.key === 'PageDown' || ((ev.ctrlKey) && ev.key === 'Enter');
+      if ((ev.ctrlKey && (ev.key === 'r' || ev.key === 'R')) || tecla) {
+        ev.preventDefault();
+        if (tecla && ativa) {
+          try {
+            var w = ativa.quadro.contentWindow;
+            w.focus();
+            w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: ev.key, code: ev.code, ctrlKey: ev.ctrlKey,
+              shiftKey: ev.shiftKey, altKey: ev.altKey, bubbles: true, cancelable: true }));
+          } catch (e) { /* de fora */ }
+        }
+      }
+    });
+    elAbas.addEventListener('keydown', function (ev) {
+      if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight') return;
+      ev.preventDefault();
+      vizinha(ev.key === 'ArrowLeft' ? -1 : 1);
+      ativa.botao.focus();
+    });
+
+    function abrirMenu() {
+      elMenu.replaceChildren.apply(elMenu, PAGINAS.map(function (p) {
+        return el('button', { type: 'button', role: 'menuitem', onclick: function () { fecharMenu(); abrir(p.url); } },
+          [el('img', { src: p.icone, alt: '' }), document.createTextNode(p.nome), el('small', {}, [p.atalho])]);
+      }));
+      elMenu.hidden = false;
+      elMais.setAttribute('aria-expanded', 'true');
+      elMenu.querySelector('button').focus();
+    }
+    function fecharMenu() { elMenu.hidden = true; elMais.setAttribute('aria-expanded', 'false'); }
+    elMais.addEventListener('click', function () { if (elMenu.hidden) abrirMenu(); else fecharMenu(); });
+    elMenu.addEventListener('keydown', function (ev) {
+      var itens = Array.prototype.slice.call(elMenu.querySelectorAll('button'));
+      var i = itens.indexOf(document.activeElement);
+      if (ev.key === 'Escape') { fecharMenu(); elMais.focus(); }
+      else if (ev.key === 'ArrowDown') { ev.preventDefault(); itens[(i + 1) % itens.length].focus(); }
+      else if (ev.key === 'ArrowUp') { ev.preventDefault(); itens[(i - 1 + itens.length) % itens.length].focus(); }
+    });
+    document.addEventListener('click', function (ev) { if (!elMenu.hidden && !elMenu.contains(ev.target) && ev.target !== elMais) fecharMenu(); });
+    window.addEventListener('blur', fecharMenu);
+
+    setInterval(function () { abas.forEach(nomeDaPagina); }, 2000);  // o título da página pode mudar
+
+    window.abasApp = { abrir: abrir };
+
+    // Começa com o Painel e, se pedida, a página de início (ex.: ?abrir=/operacao.html)
+    var pedida = new URLSearchParams(location.search).get('abrir') || '/painel.html';
+    abrir('/painel.html', false);
+    abrir(pedida);
+  })();
+  </script>
+</body>
+</html>

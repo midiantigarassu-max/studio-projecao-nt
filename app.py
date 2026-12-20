@@ -2,7 +2,8 @@
 app.py — entrada do aplicativo Windows (StudioProjecaoNT.exe).
 
 O mesmo servidor do INICIAR_SISTEMA.bat, empacotado num .exe só (PyInstaller):
-  • abre na JANELA PRÓPRIA do programa (motor do Edge/WebView2), sem Chrome e sem barra de endereço;
+  • abre na JANELA PRÓPRIA do programa (motor do Edge/WebView2), com ABAS (Painel, Studio, Recepção),
+    sem Chrome e sem barra de endereço; a janela aparece na hora ("Abrindo…") enquanto o sistema liga;
     se o WebView2 faltar, volta a abrir no navegador;
   • ícone perto do relógio: Abrir Painel / Studio / Pasta dos dados / Desligar;
   • fechar a janela do Painel deixa o sistema ligado perto do relógio (para os celulares);
@@ -87,6 +88,37 @@ def icone_na_bandeja(servidor, ao_desligar=None):
     icone = pystray.Icon("StudioProjecaoNT", imagem, "Studio de Projeção NT", menu)
     threading.Thread(target=icone.run, daemon=True).start()
     return icone
+
+
+def criar_atalho_na_area_de_trabalho(servidor):
+    """Na 1ª vez do .exe: atalho "Studio de Projeção NT" na área de trabalho apontando para o .exe
+    (abre direto, sem .bat e sem janela preta). Não mexe em atalhos que já existem."""
+    if not sys.platform.startswith("win") or not getattr(sys, "frozen", False):
+        return
+    try:
+        if servidor.ler_cfg("atalho_area_de_trabalho") == "feito":
+            return
+        import base64
+        import subprocess
+        script = (
+            "$d=[Environment]::GetFolderPath('Desktop');"
+            "$l=Join-Path $d ('Studio de Proje'+[char]0x00E7+[char]0x00E3+'o NT.lnk');"
+            "if(-not (Test-Path -LiteralPath $l)){"
+            "$s=(New-Object -ComObject WScript.Shell).CreateShortcut($l);"
+            "$s.TargetPath=$env:STUDIO_NT_EXE;$s.WorkingDirectory=(Split-Path -Parent $env:STUDIO_NT_EXE);"
+            "$s.IconLocation=$env:STUDIO_NT_EXE+',0';$s.Description='Studio de Projecao NT';$s.Save()}"
+        )
+        codificado = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+        subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                        "-EncodedCommand", codificado],
+                       env={**os.environ, "STUDIO_NT_EXE": sys.executable}, creationflags=0x08000000,  # sem janela
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+        servidor.gravar_cfg("atalho_area_de_trabalho", "feito")
+    except Exception as e:
+        try:
+            servidor.registrar(f"Não criou o atalho na área de trabalho ({e}).")
+        except Exception:
+            pass
 
 
 def pagina_pedida():
@@ -184,13 +216,19 @@ def main():
 
     t = threading.Thread(target=rodar_servidor, name="servidor", daemon=True)
     t.start()
-    for _ in range(200):  # espera a porta ficar pronta (até ~20 s)
-        if servidor.servidor_http is not None and servidor.ja_esta_ligado(servidor.PORTA):
-            break
-        if not t.is_alive():
-            os._exit(1)
-        time.sleep(0.1)
-    url = servidor.endereco_local(pagina)
+    pronto = {"url": None}
+
+    def esperar_url():
+        """A janela já está na tela ("Abrindo…"); aqui espera o sistema responder (até ~60 s)."""
+        for _ in range(600):
+            if servidor.servidor_http is not None and servidor.ja_esta_ligado(servidor.PORTA):
+                pronto["url"] = servidor.endereco_local(pagina)
+                threading.Thread(target=criar_atalho_na_area_de_trabalho, args=(servidor,), daemon=True).start()
+                return pronto["url"]
+            if not t.is_alive():
+                return None
+            time.sleep(0.1)
+        return None
 
     def ao_esconder():
         if icone:
@@ -201,12 +239,14 @@ def main():
                 pass
 
     try:
-        janela.executar(url, servidor.PASTA_DADOS, ao_esconder=ao_esconder)
+        janela.executar(esperar_url, servidor.PASTA_DADOS, ao_esconder=ao_esconder, maximizada=pagina == "operacao")
     except Exception as e:
         # Sem WebView2 (ou outro problema): volta para o navegador e segue ligado
         servidor.registrar(f"Janela própria indisponível ({e.__class__.__name__}: {e}); usando o navegador.")
         servidor.ABRIR_PAGINA = None
-        servidor.abrir_no_navegador(url, avisar_se_faltar=True)
+        url = pronto["url"] or esperar_url()
+        if url:
+            servidor.abrir_no_navegador(url, avisar_se_faltar=True)
         t.join()
 
     # As janelas fecharam: garante que o sistema desliga e o processo termina
