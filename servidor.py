@@ -715,7 +715,7 @@ class Manipulador(SimpleHTTPRequestHandler):
         """Bloqueia sites de fora usando o navegador deste PC contra o sistema:
         • DNS rebinding: o endereço (Host) tem de ser um IP, "localhost" ou o nome deste computador;
         • CSRF: pedidos que mudam algo (POST/DELETE) têm de vir das páginas do próprio sistema."""
-        if not (caminho.startswith("/api/") or caminho.startswith("/biblioteca/")):
+        if not (caminho.startswith("/api/") or caminho.startswith("/biblioteca/") or caminho.startswith("/tela-m/")):
             return True
         host = (self.headers.get("Host") or "").strip().lower()
         nome = host.rsplit(":", 1)[0].strip("[]") if host.count(":") <= 1 or host.startswith("[") else host
@@ -739,6 +739,9 @@ class Manipulador(SimpleHTTPRequestHandler):
             if metodo in ("GET", "HEAD") and caminho.startswith("/biblioteca/"):
                 projecao.autorizar_tela(self)  # este computador ou link da projeção com a chave
                 return projecao.servir_biblioteca(self, caminho)
+            if metodo in ("GET", "HEAD") and caminho.startswith("/tela-m/"):
+                projecao.autorizar_tela(self)
+                return projecao.servir_discreto(self, caminho)
             if metodo not in ("GET", "HEAD") and caminho not in projecao.ROTAS_FLUXO:
                 self.ler_corpo()
             if metodo == "HEAD":

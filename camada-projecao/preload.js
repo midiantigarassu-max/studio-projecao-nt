@@ -12,4 +12,6 @@ contextBridge.exposeInMainWorld('camada', {
   pronto: () => ipcRenderer.send('pronto'),
   /** Recebe { modoJanela, marcacao } quando a camada muda entre tela cheia e janela de teste. */
   aoMudarJanela: (fn) => ipcRenderer.on('janela', (_e, dados) => fn(dados)),
+  /** Vídeos e imagens da biblioteca abrem direto do disco (sem rede: o IDM não vê nem aparece por cima). */
+  midia: 'ntmidia',
 });

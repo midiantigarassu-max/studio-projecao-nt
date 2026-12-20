@@ -21,6 +21,32 @@ document.body.classList.add(`modo-${modo}`);
 document.body.classList.toggle('fundo-preto', !transparente);
 
 const sufixo = chave ? `chave=${encodeURIComponent(chave)}` : '';
+/** /biblioteca/<arquivo> → /tela-m/<arquivo em base64url> (sem extensão no endereço). */
+function discreto(url) {
+  if (typeof url !== 'string' || !url.startsWith('/biblioteca/')) return url;
+  const nome = decodeURIComponent(url.slice('/biblioteca/'.length).split('?')[0]);
+  const bytes = new TextEncoder().encode(nome);
+  let bin = '';
+  bytes.forEach((b) => { bin += String.fromCharCode(b); });
+  return `/tela-m/${btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
+}
+
+// Programas/extensões (ex.: IDM "Baixar este vídeo") às vezes injetam botões/painéis na página.
+// A tela de projeção só pode ter o que é dela: qualquer coisa de fora é removida na hora.
+const NOSSOS = new Set(['tela', 'dica', 'aviso']);
+function limparIntrusos() {
+  for (const el of [...document.body.children]) {
+    if (el.tagName === 'SCRIPT' || NOSSOS.has(el.id)) continue;
+    el.remove();
+  }
+  for (const el of [...document.documentElement.children]) {
+    if (el !== document.head && el !== document.body) el.remove();
+  }
+}
+new MutationObserver(limparIntrusos).observe(document.documentElement, { childList: true });
+new MutationObserver(limparIntrusos).observe(document.body, { childList: true });
+limparIntrusos();
+
 const comChave = (url) => (url && sufixo ? `${url}${url.includes('?') ? '&' : '?'}${sufixo}` : url);
 
 const palco = criarPalco(document.getElementById('tela'), {
@@ -45,10 +71,17 @@ function aplicar(aovivo) {
   revVista = aovivo.rev;
   // Vídeos/imagens do fundo também precisam da chave quando abertos por link
   const f = aovivo.conteudo?.fundo;
-  if (f && sufixo) {
+  if (f && window.camada?.midia) {
+    // Na camada (app): mídia direto do disco, sem rede (o painel do IDM não aparece por cima)
+    const direto = (u) => (typeof u === 'string' && u.startsWith('/biblioteca/') ? `${window.camada.midia}://m/${u.slice('/biblioteca/'.length).split('?')[0]}` : u);
     aovivo = JSON.parse(JSON.stringify(aovivo));
-    aovivo.conteudo.fundo.url = comChave(f.url);
-    aovivo.conteudo.fundo.urlReverso = comChave(f.urlReverso);
+    aovivo.conteudo.fundo.url = direto(f.url);
+    aovivo.conteudo.fundo.urlReverso = direto(f.urlReverso);
+  } else if (f) {
+    // No navegador: endereço sem ".mp4" e sem cara de vídeo (o IDM não reconhece e não mostra o painel)
+    aovivo = JSON.parse(JSON.stringify(aovivo));
+    aovivo.conteudo.fundo.url = comChave(discreto(f.url));
+    aovivo.conteudo.fundo.urlReverso = comChave(discreto(f.urlReverso));
   }
   palco.mostrar(aovivo);
 }

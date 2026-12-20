@@ -14,14 +14,26 @@
 //  Todo o conteúdo vem de http://127.0.0.1:PORTA/projecao.html.
 // =====================================================================
 
-const { app, BrowserWindow, screen, ipcMain, globalShortcut, powerSaveBlocker } = require('electron');
+const { app, BrowserWindow, screen, ipcMain, globalShortcut, powerSaveBlocker, protocol } = require('electron');
 const http = require('http');
 const path = require('path');
+const fs = require('fs');
+const { Readable } = require('stream');
 
 const argPorta = process.argv.find((a) => a.startsWith('--porta='));
 const PORTA = Number(argPorta ? argPorta.split('=')[1] : 8080) || 8080;
 const BASE = `http://127.0.0.1:${PORTA}`;
 const ICONE = path.join(__dirname, '..', 'assets', 'icons', 'projecao-256.png');
+
+// Vídeos/imagens da biblioteca entram por ntmidia:// (lidos direto do disco, sem passar pela rede).
+// Assim programas que "vigiam" a internet do PC (ex.: o painel "Baixar este vídeo" do IDM) não veem
+// o vídeo e não aparecem por cima da projeção.
+const argMidia = process.argv.find((a) => a.startsWith('--midia='));
+const PASTA_MIDIA = argMidia ? argMidia.slice('--midia='.length) : path.join(__dirname, '..', 'biblioteca', 'midia');
+protocol.registerSchemesAsPrivileged([{
+  scheme: 'ntmidia',
+  privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true, bypassCSP: true },
+}]);
 
 if (process.argv.includes('--sem-gpu')) app.disableHardwareAcceleration();
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
@@ -338,7 +350,46 @@ ipcMain.on('pronto', () => win && win.webContents.send('janela', { modoJanela: j
 app.on('second-instance', () => posicionar());
 app.on('window-all-closed', () => { /* continua: a janela é recriada se precisar */ });
 
+const TIPOS_MIDIA = { '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.mkv': 'video/x-matroska',
+  '.ogv': 'video/ogg', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp' };
+
+/** Lê um arquivo da biblioteca direto do disco, com suporte a Range (o vídeo repete e avança sem travar). */
+function respostaMidia(url, faixa) {
+  const nome = decodeURIComponent(new URL(url).pathname.replace(/^\/+/, ''));
+  if (!nome || /[\\/]/.test(nome) || nome.startsWith('.')) return new Response('', { status: 404 });
+  const base = path.resolve(PASTA_MIDIA);
+  const real = path.join(base, nome);
+  if (path.dirname(real) !== base || !fs.existsSync(real) || !fs.statSync(real).isFile()) return new Response('', { status: 404 });
+  const tamanho = fs.statSync(real).size;
+  let inicio = 0;
+  let fim = tamanho - 1;
+  let parcial = false;
+  const m = /^bytes=(\d*)-(\d*)$/.exec((faixa || '').trim());
+  if (m && (m[1] || m[2])) {
+    if (!m[1]) inicio = Math.max(0, tamanho - Number(m[2]));
+    else { inicio = Number(m[1]); if (m[2]) fim = Math.min(Number(m[2]), tamanho - 1); }
+    if (inicio >= tamanho || inicio > fim) return new Response('', { status: 416, headers: { 'Content-Range': `bytes */${tamanho}` } });
+    parcial = true;
+  }
+  const cab = {
+    'Content-Type': TIPOS_MIDIA[path.extname(nome).toLowerCase()] || 'application/octet-stream',
+    'Accept-Ranges': 'bytes',
+    'Content-Length': String(fim - inicio + 1),
+    'Access-Control-Allow-Origin': '*',
+  };
+  if (parcial) cab['Content-Range'] = `bytes ${inicio}-${fim}/${tamanho}`;
+  const corpo = tamanho === 0 ? null : Readable.toWeb(fs.createReadStream(real, { start: inicio, end: fim }));
+  return new Response(corpo, { status: parcial ? 206 : 200, headers: cab });
+}
+
+function servirMidia() {
+  protocol.handle('ntmidia', (req) => {
+    try { return respostaMidia(req.url, req.headers.get('range')); } catch { return new Response('', { status: 500 }); }
+  });
+}
+
 app.whenReady().then(async () => {
+  servirMidia();
   bloqueioDeTela = powerSaveBlocker.start('prevent-display-sleep');
   try { aplicarJanela(await pedir('GET', '/api/projecao/janela')); } catch { /* tenta pelo ping */ }
   criarJanela();

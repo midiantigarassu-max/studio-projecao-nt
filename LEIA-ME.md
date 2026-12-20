@@ -55,6 +55,9 @@ O app baixa, confere o arquivo (SHA-256), troca o .exe e reinicia em ~10 s. Para
 
 ---
 
+## 0.000000 Versão 2.0.13: sem IDM na projeção
+- O painel "Baixar este vídeo" do IDM não aparece mais por cima da tela de projeção (veja "Extensões (IDM etc.) aparecendo por cima").
+
 ## 0.00000 Versão 2.0.11: nome ao entrar, aparelhos, histórico e tudo ao vivo
 
 - **"Seu nome" ao entrar:** o celular pede o nome junto com a senha. Quando a sessão já está guardada,
@@ -443,7 +446,9 @@ Por segurança, os Ajustes **só abrem no computador da projeção**. Nos celula
 | Esqueci a senha da recepção | Troque nos Ajustes, com a senha de administrador. |
 
 ### Extensões (IDM etc.) aparecendo por cima
-- A **tela de projeção** (camada ou navegador) abre **sem nenhuma extensão**: o painel "Baixar este vídeo" do IDM, bloqueadores e tradutores não aparecem nela.
+- **Desde a 2.0.13**, a tela de projeção esconde os vídeos do IDM: na camada (aplicativo) o vídeo é lido **direto do disco**, sem passar pela rede; no modo navegador o endereço não tem `.mp4` e a resposta não tem "cara" de vídeo. Assim o IDM não reconhece o vídeo e não mostra o painel "Baixar este vídeo". Se algum programa ainda injetar um botão na página, ele é removido na hora.
+- A **tela de projeção** (camada ou navegador) abre **sem nenhuma extensão**: bloqueadores e tradutores não aparecem nela.
+- Se mesmo assim o painel do IDM aparecer (versões antigas do IDM desenham por cima de qualquer janela): no IDM, **Opções › Geral › Personalizar o painel do IDM nos navegadores (Editar…) › Limpar tudo › OK**, depois **Tarefas › Sair** do IDM e abra de novo.
 - O **Painel** e o **Studio** abertos pelo `INICIAR_SISTEMA.bat` abrem numa **janela própria do Chrome/Edge, sem extensões** (perfil separado em `dados\perfil-sistema`). Para voltar ao navegador normal, mude `abrir_sem_extensoes = nao` no `config.ini`.
 - Se você abrir o Studio por conta própria no seu navegador de sempre, o IDM pode aparecer. Para tirar só nesses endereços: no IDM, **Opções › Geral › Personalizar o painel do IDM nos navegadores (Editar…)** e adicione `127.0.0.1`, `localhost` e o IP do computador na lista de sites onde o painel **não** aparece.
 

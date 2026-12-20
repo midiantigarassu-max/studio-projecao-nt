@@ -217,6 +217,8 @@ function criarVideo(url) {
   const v = el('video', 'palco__midia');
   Object.assign(v, { muted: true, playsInline: true, autoplay: true, preload: 'auto', disablePictureInPicture: true, controls: false });
   v.setAttribute('muted', '');
+  v.setAttribute('controlslist', 'nodownload noplaybackrate noremoteplayback');
+  v.setAttribute('disableremoteplayback', '');
   v.src = url;
   // Arquivo com defeito ou formato que o navegador não abre: some (fica a cor/escurecer), sem travar
   v.addEventListener('error', () => { v.style.visibility = 'hidden'; }, { once: true });

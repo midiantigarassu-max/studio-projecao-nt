@@ -12,6 +12,7 @@
 #  Tudo aqui só responde para o PRÓPRIO computador (127.0.0.1).
 # =====================================================================
 
+import base64
 import copy
 import json
 import os
@@ -721,7 +722,21 @@ def verificar_vaivem():
             preparar_reverso(f["midia"])
 
 
-def servir_biblioteca(h, caminho):
+def servir_discreto(h, caminho):
+    """GET /tela-m/<nome em base64url>: a mesma mídia, mas sem ".mp4" no endereço e sem tipo de vídeo
+    na resposta. Gerenciadores de download (IDM etc.) não reconhecem como vídeo e não mostram o
+    painel "Baixar este vídeo" por cima da projeção. O navegador toca normalmente (ele mesmo detecta)."""
+    codigo = caminho[len("/tela-m/"):]
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,400}", codigo):
+        return h.erro(HTTPStatus.NOT_FOUND, "Arquivo não encontrado.")
+    try:
+        arquivo = base64.urlsafe_b64decode(codigo + "=" * (-len(codigo) % 4)).decode("utf-8")
+    except (ValueError, UnicodeDecodeError):
+        return h.erro(HTTPStatus.NOT_FOUND, "Arquivo não encontrado.")
+    return servir_biblioteca(h, "/biblioteca/" + quote(arquivo), discreto=True)
+
+
+def servir_biblioteca(h, caminho, discreto=False):
     """GET /biblioteca/<arquivo> com suporte a Range (o vídeo pode repetir e avançar sem travar)."""
     arquivo = unquote(caminho[len("/biblioteca/"):])
     if "/" in arquivo or "\\" in arquivo or arquivo.startswith(".") or not tipo_midia(arquivo):
@@ -730,7 +745,7 @@ def servir_biblioteca(h, caminho):
     if not os.path.isfile(real):
         return h.erro(HTTPStatus.NOT_FOUND, "Arquivo não encontrado.")
     tamanho = os.path.getsize(real)
-    tipo = TIPOS_MIME.get(os.path.splitext(arquivo)[1].lower(), "application/octet-stream")
+    tipo = "application/octet-stream" if discreto else TIPOS_MIME.get(os.path.splitext(arquivo)[1].lower(), "application/octet-stream")
     inicio, fim = 0, tamanho - 1
     faixa = h.headers.get("Range")
     parcial = False
@@ -756,7 +771,7 @@ def servir_biblioteca(h, caminho):
     h.send_header("Content-Type", tipo)
     h.send_header("Accept-Ranges", "bytes")
     h.send_header("Content-Length", str(comprimento))
-    h.send_header("Cache-Control", "max-age=3600")
+    h.send_header("Cache-Control", "no-store" if discreto else "max-age=3600")
     if parcial:
         h.send_header("Content-Range", f"bytes {inicio}-{fim}/{tamanho}")
     h.end_headers()
@@ -1300,7 +1315,7 @@ def iniciar_camada(forcar=False):
         camada["ultimoPing"] = 0
     if not vivo and not (conectada and not forcar):
         log = open(os.path.join(ctx.PASTA_DADOS, "camada.log"), "a", encoding="utf-8", errors="replace")
-        args = [exe, PASTA_CAMADA, f"--porta={ctx.porta()}"] + (["--sem-gpu"] if getattr(ctx, "sem_gpu", False) else [])
+        args = [exe, PASTA_CAMADA, f"--porta={ctx.porta()}", f"--midia={PASTA_MIDIA}"] + (["--sem-gpu"] if getattr(ctx, "sem_gpu", False) else [])
         _proc_camada = sistema.iniciar_escondido(args, cwd=PASTA_CAMADA, saida=log)
         ctx.registrar(f"Projeção: camada de projeção iniciada (pid {_proc_camada.pid}).")
     return True
