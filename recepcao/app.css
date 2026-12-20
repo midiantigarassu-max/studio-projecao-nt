@@ -183,3 +183,10 @@ a { color: var(--azul-claro); }
   background: transparent; color: var(--suave); white-space: nowrap; }
 .hist-hora { font-size: 12px; color: var(--mudo); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .hist-tipo[data-alerta] { color: #fca5a5; }
+
+/* --- ver outra lista (só olhar) --- */
+.ver-outra { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-radius: 12px;
+  background: #0f1f3d; border: 1px solid #1d4ed8; color: #bfdbfe; font-size: 13px; }
+.ver-outra span { flex: 1; min-width: 160px; }
+.outras-listas { display: flex; flex-direction: column; gap: 6px; }
+.outras-listas .chips { display: flex; flex-wrap: wrap; gap: 6px; }

@@ -361,6 +361,23 @@ async function listarVisitantes({ request, db, pc, url }) {
   return json({ itens, finalizadaEm, pcOnline: Boolean(pc?.visto && Date.now() - pc.visto < PC_ONLINE_MS) });
 }
 
+/** Listas de hoje/ontem que têm visitantes (o PC manda a cópia + o que espera na nuvem), para ver as outras listas. */
+async function resumoListas({ request, db, pc }) {
+  await exigirSessao(request, db, pc);
+  const listas = await lerConfig(db, 'listas', {});
+  const pend = (await db.prepare('select lista, count(*) as n from pendentes group by lista').all()).results;
+  const total = new Map();
+  for (const [chave, l] of Object.entries(listas)) total.set(chave, (l.itens || []).filter((v) => v.criado > (l.corte || 0)).length);
+  for (const p of pend) total.set(p.lista, (total.get(p.lista) || 0) + p.n);
+  const saida = [];
+  for (const [chave, n] of total) {
+    const [tipo, culto, data] = chave.split('|');
+    if (n > 0 && culto && /^\d{4}-\d{2}-\d{2}$/.test(data || '')) saida.push({ tipo, culto, data, total: n });
+  }
+  saida.sort((a, b) => b.data.localeCompare(a.data) || a.culto.localeCompare(b.culto));
+  return json(saida);
+}
+
 async function cadastrar({ request, db, pc }) {
   const s = await exigirSessao(request, db, pc);
   const d = await lerJson(request, 8192);
@@ -948,6 +965,7 @@ export async function onRequest(context) {
     if (caminho === '/api/admin/aparelhos' && metodo === 'GET') return await adminAparelhos(c);
     if (caminho === '/api/admin/desconectar' && metodo === 'POST') return await adminDesconectar(c);
     if (caminho === '/api/identificar' && metodo === 'POST') return await identificar(c);
+    if (caminho === '/api/listas' && metodo === 'GET') return await resumoListas(c);
     if (caminho === '/api/eventos' && metodo === 'GET') return await eventosCelular(c);
     if (caminho === '/api/pc/eventos' && metodo === 'GET') { await autenticarPc(request, db, env); return aoVivo(db); }
     throw new Erro(404, 'Não encontrado.');

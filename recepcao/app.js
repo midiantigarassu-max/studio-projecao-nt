@@ -259,6 +259,7 @@ function listaGuardada() {
 
 function definirLista(l) {
   E.lista = l;
+  if (typeof VER !== 'undefined') { VER.lista = null; VER.itens = []; }
   gravar('rec-lista', JSON.stringify(l));
   E.itens = [];
   E.finalizadaEm = null;
@@ -382,7 +383,49 @@ $('c-form').addEventListener('submit', async (ev) => {
 
 // ----------------------------- lista de visitantes -----------------------------
 
+// Ver outra lista (só olhar): os cadastros novos continuam indo para a lista atual (E.lista)
+const VER = { lista: null, itens: [], outras: [] };
+const chaveLista = (l) => (l ? `${l.tipo}|${l.culto}|${l.data}` : '');
+const rotuloCurto = (l) => `${l.tipo === 'evento' ? 'Evento: ' : ''}${l.culto} · ${rotuloData(l.data)}`;
+
+async function carregarOutras() {
+  if (!api.temToken()) return;
+  try {
+    const ontem = new Date(Date.now() - 864e5);
+    const desde = `${ontem.getFullYear()}-${String(ontem.getMonth() + 1).padStart(2, '0')}-${String(ontem.getDate()).padStart(2, '0')}`;
+    const todas = (await api.resumoListas()) || [];
+    VER.outras = todas.filter((l) => l.total > 0 && l.data >= desde && chaveLista(l) !== chaveLista(E.lista));
+  } catch { VER.outras = []; }
+  renderizarOutras();
+}
+
+function renderizarOutras() {
+  const vendo = Boolean(VER.lista);
+  $('v-vendo').hidden = !vendo;
+  if (vendo) $('v-vendo-texto').textContent = `Vendo ${rotuloCurto(VER.lista)} (só para consultar; os cadastros novos vão para ${E.lista ? rotuloCurto(E.lista) : 'a lista atual'}).`;
+  const outras = VER.outras.filter((l) => chaveLista(l) !== chaveLista(VER.lista));
+  $('v-outras').hidden = !outras.length;
+  $('v-outras-chips').replaceChildren(...outras.map((l) => el('button', {
+    type: 'button', class: 'chip', onclick: () => verLista(l),
+  }, `${rotuloCurto(l)} (${l.total})`)));
+}
+
+async function verLista(l) {
+  VER.lista = l && chaveLista(l) !== chaveLista(E.lista) ? { tipo: l.tipo, culto: l.culto, data: l.data } : null;
+  VER.itens = [];
+  if (VER.lista) {
+    try { VER.itens = (await api.listar(VER.lista)).itens || []; } catch (e) { avisar(e.message, { tipo: 'erro' }); VER.lista = null; }
+  }
+  renderizarItens();
+  renderizarOutras();
+}
+$('v-voltar').addEventListener('click', () => verLista(null));
+
 async function carregarLista() {
+  if (VER.lista && api.temToken()) {
+    try { VER.itens = (await api.listar(VER.lista)).itens || []; } catch { /* mantém */ }
+  }
+  carregarOutras();
   if (!E.lista || !api.temToken()) return;
   const pedida = E.lista;
   try {
@@ -445,6 +488,23 @@ function renderizarItens() {
   const todos = itensComFila();
   const vazio = (t) => el('li', {}, el('p', { class: 'vazio', texto: t }));
   $('c-recentes').replaceChildren(...(todos.length ? todos.slice(0, 4).map((v) => linha(v, 0, false)) : [vazio('Ninguém cadastrado ainda nesta lista.')]));
+  $('n-visitantes').hidden = !todos.length;
+  $('n-visitantes').textContent = String(todos.length);
+  if (VER.lista) {
+    // Só olhando outra lista: sem apagar e sem finalizar por aqui
+    const vistos = [...VER.itens].sort((a, b) => (b.criado || 0) - (a.criado || 0));
+    $('v-itens').replaceChildren(...(vistos.length ? vistos.map((v, i) => linha(v, vistos.length - i, false)) : [vazio('Nenhum visitante nesta lista.')]));
+    $('v-total').textContent = String(vistos.length);
+    $('v-criancas').textContent = String(vistos.filter((v) => v.classificacao === 'crianca').length);
+    $('v-anonimos').textContent = String(vistos.filter((v) => v.anonimo).length);
+    $('v-pendentes').hidden = true;
+    $('v-finalizar').hidden = true;
+    $('v-finalizada').hidden = true;
+    renderizarLista();
+    $('v-lista').textContent = rotuloCurto(VER.lista);
+    pilula($('a-pilula'));
+    return;
+  }
   $('v-itens').replaceChildren(...(todos.length ? todos.map((v, i) => linha(v, todos.length - i, true)) : [vazio('Nenhum visitante nesta lista.')]));
   $('v-total').textContent = String(todos.length);
   const pend = todos.filter((v) => v.onde !== 'pc');
@@ -455,8 +515,6 @@ function renderizarItens() {
     : '';
   $('v-criancas').textContent = String(todos.filter((v) => v.classificacao === 'crianca').length);
   $('v-anonimos').textContent = String(todos.filter((v) => v.anonimo).length);
-  $('n-visitantes').hidden = !todos.length;
-  $('n-visitantes').textContent = String(todos.length);
   const fin = Boolean(E.finalizadaEm);
   $('v-situacao').dataset.cor = fin ? 'verde' : 'ambar';
   $('v-situacao').textContent = fin ? 'Finalizada' : 'Servindo';
@@ -482,15 +540,17 @@ async function apagarItem(id, perguntar) {
 
 $('c-ver-todos').addEventListener('click', () => irPara('visitantes'));
 
+// Copiar/relatório usam a lista que está na tela (a atual ou a outra que está sendo vista)
+const itensNaTela = () => (VER.lista ? [...VER.itens].sort((a, b) => (b.criado || 0) - (a.criado || 0)) : itensComFila());
 $('v-copiar').addEventListener('click', async () => {
-  const nomes = itensComFila().filter((v) => !v.anonimo).reverse().map((v) => v.nome_completo);
+  const nomes = itensNaTela().filter((v) => !v.anonimo).reverse().map((v) => v.nome_completo);
   if (!nomes.length) return avisar('Ainda não há nomes para copiar.', { tipo: 'erro' });
   try { await navigator.clipboard.writeText(nomes.join('\n')); avisar(`${nomes.length} nome(s) copiado(s)`); } catch { avisar('Não foi possível copiar.', { tipo: 'erro' }); }
 });
 
 function relatorio() {
-  const todos = itensComFila().reverse();
-  const l = E.lista;
+  const todos = itensNaTela().reverse();
+  const l = VER.lista || E.lista;
   const linhas = [`*Visitantes — ${l.tipo === 'evento' ? 'Evento: ' : ''}${l.culto}*`, rotuloData(l.data), ''];
   todos.forEach((v, i) => linhas.push(`${i + 1}. ${nomeDe(v)}${detalhe(v) ? ` (${detalhe(v)})` : ''}`));
   const c = todos.filter((v) => v.classificacao === 'crianca').length;

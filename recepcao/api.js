@@ -196,6 +196,9 @@ export async function sair() {
 
 // ----------------------------- lista -----------------------------
 
+/** Listas que têm visitantes (nuvem: hoje/ontem; rede da igreja: todas as do PC). */
+export const resumoListas = () => pedir('/api/listas');
+
 export async function listar(lista) {
   if (!LOCAL) return pedir(`/api/visitantes?${q(lista)}`);
   const [itens, sit] = await Promise.all([
