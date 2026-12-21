@@ -239,7 +239,7 @@ def main():
                 pass
 
     try:
-        janela.executar(esperar_url, servidor.PASTA_DADOS, ao_esconder=ao_esconder, maximizada=pagina == "operacao")
+        janela.executar(esperar_url, servidor.PASTA_DADOS, ao_esconder=ao_esconder, maximizada=True)
     except Exception as e:
         # Sem WebView2 (ou outro problema): volta para o navegador e segue ligado
         servidor.registrar(f"Janela própria indisponível ({e.__class__.__name__}: {e}); usando o navegador.")

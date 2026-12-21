@@ -133,7 +133,7 @@ def abrir(url):
         return True
     try:
         _principal.show()
-        _principal.restore()
+        _principal.maximize()   # volta sempre em tela cheia (restore deixava a janela pequena)
         p = urlsplit(url)
         pagina = (p.path or "/") + (f"?{p.query}" if p.query else "") + (f"#{p.fragment}" if p.fragment else "")
         _principal.evaluate_js(f"window.abasApp && window.abasApp.abrir({json.dumps(pagina)})")
@@ -146,7 +146,7 @@ def mostrar_principal():
     if _principal is not None:
         try:
             _principal.show()
-            _principal.restore()
+            _principal.maximize()
         except Exception:
             pass
 
@@ -163,7 +163,7 @@ def encerrar():
             pass
 
 
-def executar(esperar_url, pasta_dados, ao_esconder=None, maximizada=False):
+def executar(esperar_url, pasta_dados, ao_esconder=None, maximizada=True):
     """Mostra a janela NA HORA (tela "Abrindo…") e carrega as abas quando o sistema responder.
 
     esperar_url(): bloqueia até o sistema ligar e devolve a URL da página de início (ou None se falhou).
@@ -175,6 +175,9 @@ def executar(esperar_url, pasta_dados, ao_esconder=None, maximizada=False):
                                        min_size=(760, 520), background_color="#05070f", js_api=Api(),
                                        maximized=maximizada, text_select=True)
     _principal.events.closing += _ao_fechar_principal
+    if maximizada:
+        # Garante a tela cheia mesmo se o Windows abrir no tamanho guardado
+        _principal.events.shown += lambda: _principal.maximize()
     _principal.events.loaded += _carregou
 
     def ao_iniciar():

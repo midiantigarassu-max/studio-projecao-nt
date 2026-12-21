@@ -55,6 +55,9 @@ O app baixa, confere o arquivo (SHA-256), troca o .exe e reinicia em ~10 s. Para
 
 ---
 
+## 0.0000000 Versão 2.0.14: janela em tela cheia
+- O programa já abre com a janela **maximizada** (tela cheia) e volta assim quando é reaberto pelo ícone perto do relógio.
+
 ## 0.000000 Versão 2.0.13: sem IDM na projeção
 - O painel "Baixar este vídeo" do IDM não aparece mais por cima da tela de projeção (veja "Extensões (IDM etc.) aparecendo por cima").
 
