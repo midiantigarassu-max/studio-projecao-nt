@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="css/operacao.css">
   <link rel="stylesheet" href="css/chat.css">
   <link rel="stylesheet" href="css/atualizacao.css">
+  <link rel="stylesheet" href="css/guia.css">
   <script src="js/janela-app.js"></script>
 </head>
 <body class="op op3">
@@ -46,6 +47,7 @@
       <button type="button" class="status op-status-btn" id="status" data-estado="conectando" title="Conexão: este computador e os celulares ligados" aria-haspopup="dialog" aria-controls="pop-conexao">
         <i class="status__ponto"></i><span class="status__texto">Conectando…</span>
       </button>
+      <button type="button" class="op-icone" id="btn-guia" data-guia-menu title="Guia passo a passo"><i data-ico="ajuda"></i></button>
       <button type="button" class="op-icone" id="btn-zoom" title="Zoom: página, painéis e letras" aria-haspopup="dialog" aria-controls="pop-zoom"><i data-ico="zoom"></i></button>
       <button type="button" class="botao op-config-btn op-simples-btn" id="btn-simples" aria-pressed="false" title="Visual simplificado: só a prévia, os nomes e os slides"><i data-ico="olho"></i><span>Visual simplificado</span></button>
       <button type="button" class="botao op-config-btn" id="btn-config" title="Configurações: tela de projeção, link, atalhos, backup…"><i data-ico="engrenagem"></i><span>Configurações</span></button>
@@ -425,6 +427,35 @@
         </div>
         </div>
         <div class="op-painel" data-config-painel="link" hidden>
+        <div class="op-grupo op-holy" id="grupo-holyrics">
+          <div class="op-sec-cab">
+            <h3><i data-ico="link"></i>Sincronizar com o Holyrics</h3>
+            <button type="button" class="botao botao--p" id="holy-guia"><i data-ico="play"></i>Ver passo a passo</button>
+          </div>
+          <p class="op-holy__estado" id="holy-estado" data-estado="desligado" role="status"><i></i><span>Ainda não ligado.</span></p>
+          <form class="op-holy__form" id="holy-form" autocomplete="off">
+            <label class="campo op-campo-p"><span class="campo__rotulo">Token do Holyrics</span>
+              <input type="password" id="holy-token" maxlength="200" autocomplete="off" spellcheck="false" placeholder="Cole aqui"></label>
+            <label class="campo op-campo-p op-holy__porta"><span class="campo__rotulo">Porta</span>
+              <input type="number" id="holy-porta" min="1" max="65535" value="8091"></label>
+            <button type="submit" class="botao botao--primario" id="holy-ligar">Ligar</button>
+            <button type="button" class="botao" id="holy-desligar" hidden>Desligar</button>
+          </form>
+          <p class="op-dica">No Holyrics: <b>Arquivo › Configurações › API Server</b>. Ligue o acesso local e crie o token em <b>Gerenciar permissões</b>.</p>
+          <div class="op-holy__opcoes" id="holy-opcoes" hidden>
+            <span class="campo__rotulo" id="holy-modo-rotulo">Ao projetar os nomes, o Holyrics fica com</span>
+            <div class="segmento segmento--p" role="radiogroup" id="holy-modo" aria-labelledby="holy-modo-rotulo">
+              <button type="button" class="segmento__opcao" role="radio" data-valor="nada" title="Não mexe no Holyrics">Como está</button>
+              <button type="button" class="segmento__opcao" role="radio" data-valor="vazia" title="Some a letra e fica o fundo (F9 do Holyrics)">Sem a letra (F9)</button>
+              <button type="button" class="segmento__opcao" role="radio" data-valor="papel" title="Papel de parede do Holyrics (F8)">Papel de parede (F8)</button>
+            </div>
+            <p class="op-dica">Ao sair da projeção, o Holyrics volta como estava.</p>
+            <label class="interruptor interruptor--p"><input type="checkbox" id="holy-sair" role="switch">
+              <span class="interruptor__trilho" aria-hidden="true"><span class="interruptor__bola"></span></span>
+              <span class="interruptor__texto">Tirar os nomes quando entrar outra música ou versículo no Holyrics</span></label>
+          </div>
+        </div>
+
 <div class="op-grupo op-link" id="grupo-link">
           <div class="op-sec-cab">
             <h3><i data-ico="link"></i>Link da projeção</h3>
@@ -453,9 +484,9 @@
           <p class="op-dica" id="link-dica">Rede: outro PC, TV ou OBS no mesmo Wi-Fi. Só mostra, não controla.</p>
         </div>
 <div class="op-grupo op-link op-link--cmd" id="grupo-comandos">
-          <h3><i data-ico="teclado"></i>Comandos por URL <small class="op-h-nota">Holyrics · Stream Deck</small></h3>
+          <h3><i data-ico="teclado"></i>Atalhos para o Holyrics <small class="op-h-nota">botão no Holyrics ou Stream Deck</small></h3>
           <div id="lista-comandos-url"></div>
-          <p class="op-dica">No Holyrics: item <b>API</b> com requisição HTTP para a URL. Só funciona neste computador.</p>
+          <p class="op-dica">No Holyrics: <b>Ferramentas › Diversos › API › Adicionar</b>, com um receptor do tipo <b>URL</b> (GET). Só funciona neste computador.</p>
         </div>
         </div>
         <div class="op-painel" data-config-painel="geral" hidden>
@@ -612,6 +643,7 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+  <script src="js/guia.js"></script>
   <script type="module" src="js/operacao/main.js"></script>
 </body>
 </html>

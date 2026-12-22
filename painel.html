@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="css/responsive.css">
   <link rel="stylesheet" href="css/painel.css">
   <link rel="stylesheet" href="css/atualizacao.css">
+  <link rel="stylesheet" href="css/guia.css">
   <script src="js/janela-app.js"></script>
 </head>
 <body>
@@ -92,6 +93,14 @@
       </div>
 
       <div class="pn-extras">
+        <section class="cartao pn-guia">
+          <div>
+            <h2 class="cartao__titulo">Guia passo a passo</h2>
+            <p class="cartao__sub">Uma mão animada mostra cada botão: projetar os nomes, escolher o projetor, celulares e Holyrics.</p>
+          </div>
+          <button type="button" class="botao botao--primario" id="btn-guia" data-guia-menu>Abrir o guia</button>
+        </section>
+
         <details class="cartao pn-dobra">
           <summary>Como abrir no celular</summary>
           <ol class="passos">
@@ -150,6 +159,7 @@
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+  <script src="js/guia.js"></script>
   <script type="module" src="js/painel.js"></script>
 </body>
 </html>

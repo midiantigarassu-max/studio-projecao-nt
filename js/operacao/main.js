@@ -20,6 +20,7 @@ import { iniciarNomes, definirMostrarAba } from './nomes.js';
 import { iniciarAparencia } from './aparencia.js';
 import { iniciarFundo } from './fundo.js';
 import { iniciarTela, telasConhecidas } from './tela.js';
+import { iniciarHolyrics, atualizarHolyrics } from './holyrics.js';
 import { iniciarAjustes, estaGravandoAtalho } from './ajustes.js';
 import { iniciarSituacaoRecepcao } from './recepcao.js';
 import { estaDigitando, funcionaDigitando, teclaDoEvento } from './atalhos.js';
@@ -35,6 +36,7 @@ function abrirConfig(aba = abaConfig) {
   document.querySelectorAll('[data-config]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.config === aba)));
   document.querySelectorAll('[data-config-painel]').forEach((p) => { p.hidden = p.dataset.configPainel !== aba; });
   if (aba === 'tela' || aba === 'link') emitir('telas');
+  if (aba === 'link') atualizarHolyrics();
 }
 function fecharConfig() { $('modal-config').hidden = true; }
 $('btn-config').addEventListener('click', () => abrirConfig());
@@ -808,6 +810,7 @@ iniciarAparencia();
 iniciarFundo({ comando });
 iniciarTela({ comando });
 iniciarAjustes();
+iniciarHolyrics();
 iniciarSituacaoRecepcao();
 iniciarZoom();
 iniciarAjuste();

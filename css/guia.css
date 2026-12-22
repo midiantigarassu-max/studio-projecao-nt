@@ -1,0 +1,106 @@
+/* =====================================================================
+   guia.css — guia animado passo a passo (js/guia.js), convite e a seção
+   do Holyrics. Mesma identidade do Studio.
+   ===================================================================== */
+.ga { position: fixed; inset: 0; z-index: 2000; font: 15px/1.5 "Segoe UI", system-ui, sans-serif; color: #e8eefc; }
+.ga *, .ga *::before, .ga *::after { box-sizing: border-box; }
+.ga [hidden] { display: none !important; }
+.ga-regua { position: absolute; left: 0; top: 0; width: 100px; height: 0; visibility: hidden; }
+.ga--menu { display: grid; place-items: center; padding: 20px; background: #03060ecc; animation: ga-aparece .25s ease; }
+.ga--centro { background: #03060eb8; }
+.ga button { font: inherit; color: inherit; cursor: pointer; }
+.ga button:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
+
+/* Luz em volta do botão do passo */
+.ga-luz { position: absolute; border-radius: 14px; box-shadow: 0 0 0 200vmax #03060eb8, 0 0 0 3px #60a5fa, 0 0 34px 6px #3b82f680;
+  transition: left .45s cubic-bezier(.3, .8, .3, 1), top .45s cubic-bezier(.3, .8, .3, 1), width .45s cubic-bezier(.3, .8, .3, 1), height .45s cubic-bezier(.3, .8, .3, 1); }
+.ga--centro .ga-luz { box-shadow: none; }
+
+/* Mão animada: chega, faz o gesto e repete */
+.ga-mao { position: absolute; width: 42px; height: 49px; margin: -4px 0 0 -18px; pointer-events: none; filter: drop-shadow(0 6px 10px #000a);
+  transition: left .45s cubic-bezier(.3, .8, .3, 1), top .45s cubic-bezier(.3, .8, .3, 1); }
+.ga-mao svg { position: relative; display: block; width: 100%; height: 100%; transform-origin: 45% 10%; animation: ga-toque 1.9s ease-in-out infinite; }
+.ga-mao i { position: absolute; left: 18px; top: 4px; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; border: 3px solid #93c5fd; opacity: 0;
+  animation: ga-onda 1.9s ease-out infinite; }
+.ga-mao[data-gesto="digitar"] svg { animation: ga-digita 1.5s ease-in-out infinite; }
+.ga-mao[data-gesto="digitar"] i { display: none; }
+@keyframes ga-toque { 0%, 100% { transform: translate(16px, 22px); } 38%, 62% { transform: none; } 50% { transform: scale(.86); } }
+@keyframes ga-onda { 0%, 48% { opacity: 0; transform: scale(.4); } 52% { opacity: 1; } 84%, 100% { opacity: 0; transform: scale(4.2); } }
+@keyframes ga-digita { 0%, 100% { transform: none; } 12%, 36%, 60% { transform: translate(0, 5px); } 24% { transform: translate(9px, 0); } 48% { transform: translate(18px, 0); } 76% { transform: translate(24px, 0); } }
+
+/* Balão */
+.ga-balao { position: absolute; width: min(400px, calc(100% - 24px)); padding: 16px 18px; border-radius: 16px; background: #122043; border: 1px solid #2f4d8f;
+  box-shadow: 0 20px 50px #000b; overflow: hidden; transition: left .35s cubic-bezier(.3, .8, .3, 1), top .35s cubic-bezier(.3, .8, .3, 1); }
+.ga-balao.ga-entra > * { animation: ga-sobe .35s ease both; }
+.ga-balao__cab { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: #9fb7e6; }
+.ga-balao__cab small { font-size: 13px; }
+.ga-balao h2 { margin: 4px 0 6px; font-size: 19px; line-height: 1.25; font-weight: 700; }
+.ga-balao p { margin: 0; color: #d3defa; }
+.ga-x { width: 30px; height: 30px; margin: -4px -6px 0 0; border: 0; border-radius: 8px; background: none; font-size: 20px !important; line-height: 1; }
+.ga-x:hover { background: #ffffff1a; }
+.ga-acoes { display: flex; align-items: center; gap: 8px; margin-top: 16px; }
+.ga-b { padding: 8px 14px; border: 1px solid #3b5ba0; border-radius: 10px; background: transparent; font-weight: 600 !important; }
+.ga-b:hover:not([disabled]) { background: #ffffff12; }
+.ga-b[disabled] { opacity: .4; cursor: default; }
+.ga-b--ok { border-color: #2563eb; background: #2563eb; color: #fff !important; }
+.ga-b--ok:hover:not([disabled]) { background: #1d4ed8; }
+.ga-auto { padding: 6px 0; border: 0; background: none; color: #a9c4f5 !important; text-decoration: underline; text-underline-offset: 3px; font-size: 14px !important; white-space: nowrap; }
+.ga-pontos { display: flex; justify-content: center; gap: 5px; flex: 1; }
+.ga-pontos i { width: 7px; height: 7px; border-radius: 50%; background: #3a5085; transition: transform .3s, background .3s; }
+.ga-pontos i.foi { background: #6f95dd; }
+.ga-pontos i.on { background: #fff; transform: scale(1.35); }
+.ga-tempo { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: #ffffff14; }
+.ga-tempo i { display: block; height: 100%; background: #60a5fa; transform-origin: left; animation: ga-tempo var(--t) linear both !important; }
+@keyframes ga-tempo { from { transform: scaleX(0); } }
+
+/* Caminho em outro programa: os itens acendem em ordem */
+.ga-trilha { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 14px 0 0; padding: 0; list-style: none; }
+.ga-trilha li { position: relative; padding: 6px 12px; border-radius: 9px; background: #0b1531; border: 1px solid #34508f; font-weight: 600; white-space: nowrap;
+  animation: ga-acende calc(var(--n) * .9s + 1.2s) ease-in-out calc(var(--i) * .9s) infinite; }
+.ga-trilha li:not(:last-child)::after { content: "›"; position: absolute; right: -16px; top: 4px; color: #8fb0ee; font-weight: 400; }
+@keyframes ga-acende { 0%, 34%, 100% { background: #0b1531; border-color: #34508f; } 6%, 24% { background: #2563eb; border-color: #93c5fd; } }
+.ga-permissoes { margin: 12px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.ga-permissoes li { padding-left: 24px; position: relative; font: 600 14px/1.5 ui-monospace, Consolas, monospace; }
+.ga-permissoes li::before { content: "✓"; position: absolute; left: 3px; color: #4ade80; }
+
+/* Menu dos capítulos */
+.ga-menu { width: min(620px, 100%); max-height: 100%; overflow: auto; padding: 22px 24px; border-radius: 20px; background: #0e1a38; border: 1px solid #2b478a; box-shadow: 0 24px 70px #000c; }
+.ga-menu__cab { display: flex; justify-content: space-between; gap: 14px; }
+.ga-menu h2 { margin: 0; font-size: 23px; }
+.ga-menu__cab p { margin: 4px 0 0; color: #a9bbe2; }
+.ga-lista { margin: 18px 0 0; padding: 0; list-style: none; }
+.ga-lista li + li { border-top: 1px solid #22386e; }
+.ga-cap { display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; padding: 13px 12px; border: 0; border-radius: 10px; background: none; text-align: left; }
+.ga-cap:hover { background: #1b2f63; }
+.ga-cap__t { display: grid; }
+.ga-cap__t b { font-size: 16px; }
+.ga-cap__t small { color: #a9bbe2; font-size: 14px; }
+.ga-cap__s { flex: none; color: #a9c4f5; font-size: 14px; }
+.ga-cap--feito .ga-cap__s { color: #4ade80; }
+@keyframes ga-aparece { from { opacity: 0; } }
+@keyframes ga-sobe { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) {
+  .ga, .ga * { transition: none !important; }
+  .ga-mao svg, .ga-mao i, .ga-trilha li, .ga-balao.ga-entra > *, .ga--menu { animation: none !important; }
+}
+
+/* Cartão do guia no Painel */
+.pn-guia { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 20px !important; }
+.pn-guia .cartao__titulo { font-size: 1rem; margin: 0 0 2px; }
+.pn-guia .cartao__sub { margin: 0; }
+.pn-guia .botao { flex: none; }
+@media (max-width: 700px) { .pn-guia { flex-direction: column; align-items: flex-start; } }
+
+/* Configurações › Link e Holyrics */
+.op-holy .op-sec-cab { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.op-holy__estado { display: flex; align-items: flex-start; gap: 9px; margin: 10px 0 12px; font-weight: 600; line-height: 1.4; }
+.op-holy__estado i { flex: none; width: 10px; height: 10px; margin-top: 5px; border-radius: 50%; background: #64748b; }
+.op-holy__estado[data-estado="ligado"] i { background: var(--ok); }
+.op-holy__estado[data-estado="fechado"] i, .op-holy__estado[data-estado="permissao"] i { background: #f59e0b; }
+.op-holy__estado[data-estado="token"] i, .op-holy__estado[data-estado="outro"] i { background: var(--erro); }
+.op-holy__form { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+.op-holy__form .campo { flex: 1 1 200px; margin: 0; }
+.op-holy__form .op-holy__porta { flex: 0 0 100px; }
+.op-holy__opcoes { display: grid; gap: 8px; justify-items: start; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--bd); }
+#holy-modo { grid-template-columns: repeat(3, auto); width: auto; }
+@media (max-width: 560px) { #holy-modo { grid-template-columns: 1fr; } }

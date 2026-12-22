@@ -55,6 +55,12 @@ O app baixa, confere o arquivo (SHA-256), troca o .exe e reinicia em ~10 s. Para
 
 ---
 
+## 0.000000000 Versão 2.0.16: Holyrics, guia animado e abertura
+- **Sincronizar com o Holyrics** (Studio › ⚙ Configurações › Link e Holyrics): ao projetar os nomes, a letra do Holyrics sai de baixo e volta depois; e os nomes podem sair sozinhos quando entrar outra música ou versículo. Veja "Usar junto com o Holyrics".
+- **Atalho no Holyrics**: endereço **Projetar / sair**, para um único botão no Holyrics colocar e tirar os nomes.
+- **Guia passo a passo**: botão **Guia** no alto da janela (também no Painel e no Studio). Uma mão animada mostra cada botão; nada é projetado durante o guia. Setas ← → trocam de passo e Esc sai.
+- **Abertura**: logo da igreja e depois a logo do Studio, com cada símbolo surgindo com movimento de mola. O Painel carrega por baixo. Clique ou qualquer tecla pula.
+
 ## 0.00000000 Versão 2.0.15: correção do erro ao atualizar
 - Corrigido o erro **"No module named '_sqlite3'"** (e "Failed to remove temporary directory") que podia aparecer logo depois de o programa se atualizar sozinho. Se aparecer numa versão anterior: clique em OK, espere uns 10 segundos e abra o programa de novo. Nenhum dado é perdido.
 
@@ -313,7 +319,14 @@ Com **Atalhos globais** ligado, as teclas funcionam mesmo com o Holyrics (ou out
 3. Ao executar o item, marque **Exibir na tela (Projeção)** e clique em **OK**. O Holyrics abre a página em tela cheia no projetor (precisa de Chrome ou Edge).
 4. Na Operação, use **PROJETAR / OCULTAR TEXTO / SAIR DA PROJEÇÃO** normalmente: a página do Holyrics acompanha.
 
-**Extra — botões do Holyrics que comandam a projeção dos visitantes.** Em **⚙ Configurações › Link e Holyrics › Comandos por URL**, copie a URL do comando (Projetar, Limpar, Próximo, ou "Projetar" um slide pelo nome). No Holyrics, crie um item **API** com uma requisição HTTP para essa URL e coloque-o na playlist, nos favoritos ou num gatilho. Também serve para Stream Deck. Só funciona no mesmo computador.
+**Sincronizar (Holyrics ↔ Studio, no mesmo computador).**
+1. No Holyrics: **Arquivo › Configurações › API Server**. Ligue o acesso local, veja a porta e, em **Gerenciar permissões**, crie um token com `GetCurrentPresentation`, `GetF8`, `SetF8`, `GetF9` e `SetF9`.
+2. No Studio: **⚙ Configurações › Link e Holyrics › Sincronizar com o Holyrics**. Cole o token, confira a porta e clique em **Ligar**.
+3. Escolha como o Holyrics fica enquanto os nomes estão no ar: **Como está**, **Sem a letra (F9)** ou **Papel de parede (F8)**. Ao sair da projeção ele volta como estava. Ligue também, se quiser, **Tirar os nomes quando entrar outra música ou versículo**.
+
+O token fica guardado só neste computador. Se o Holyrics estiver fechado, a projeção funciona normalmente.
+
+**Atalho — botão no Holyrics que projeta os visitantes.** Em **⚙ Configurações › Link e Holyrics › Atalhos para o Holyrics**, copie a URL do comando (**Projetar / sair**, Limpar, Próximo, ou "Projetar" um slide pelo nome). No Holyrics, crie um item **API** com um receptor do tipo **URL** para esse endereço e coloque-o na playlist, nos favoritos ou num gatilho. Também serve para Stream Deck. Só funciona no mesmo computador.
 
 ### Backup
 

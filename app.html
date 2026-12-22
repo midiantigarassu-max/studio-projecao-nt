@@ -35,6 +35,20 @@
     .menu button:hover, .menu button:focus-visible { background: var(--aba-ativa); outline: none; }
     .menu img { width: 16px; height: 16px; }
     .menu small { margin-left: auto; color: var(--suave); }
+    .guia-btn { display: flex; align-items: center; gap: 7px; height: 30px; margin: 0 0 4px 6px; padding: 0 12px; border: 1px solid var(--borda);
+                border-radius: 8px; background: var(--aba); color: var(--texto); cursor: pointer; font: inherit; flex: none; }
+    .guia-btn:hover { background: var(--aba-ativa); }
+    .guia-btn:focus-visible { outline: 2px solid var(--azul); outline-offset: -2px; }
+    .guia-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .convite { position: absolute; top: 46px; right: 10px; z-index: 6; width: 290px; padding: 14px 16px; border-radius: 12px; background: #1d4ed8;
+               color: #fff; font-size: 14px; line-height: 1.45; box-shadow: 0 14px 34px rgba(0, 0, 0, .5); }
+    .convite::before { content: ""; position: absolute; top: -6px; right: 34px; width: 14px; height: 14px; background: inherit; transform: rotate(45deg); }
+    .convite p { margin: 0 0 12px; }
+    .convite div { display: flex; gap: 8px; }
+    .convite button { padding: 7px 12px; border: 0; border-radius: 8px; background: #fff; color: #1e3a8a; font: 600 13px "Segoe UI", system-ui, sans-serif; cursor: pointer; }
+    .convite button + button { background: transparent; color: #fff; box-shadow: inset 0 0 0 1px #ffffff80; }
+    .convite button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+    .convite[hidden] { display: none; }
     main { position: absolute; inset: 40px 0 0 0; }
     iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--fundo); }
     iframe[hidden] { display: none; }
@@ -44,9 +58,16 @@
   <div class="barra">
     <div class="abas" role="tablist" aria-label="Páginas abertas" id="abas"></div>
     <button class="mais" type="button" id="mais" aria-haspopup="menu" aria-expanded="false" title="Abrir página (Ctrl+T)">+</button>
+    <button class="guia-btn" type="button" id="guia" title="Guia animado, passo a passo">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-2.9 2.6-2.9 4M12 17.5h.01"/></svg>Guia</button>
   </div>
   <div class="menu" id="menu" role="menu" hidden></div>
+  <div class="convite" id="convite" role="dialog" aria-label="Guia passo a passo" hidden>
+    <p>Quer aprender a usar o programa? O guia mostra cada botão, passo a passo.</p>
+    <div><button type="button" id="convite-ver">Ver o guia</button><button type="button" id="convite-nao">Agora não</button></div>
+  </div>
   <main id="paginas"></main>
+  <script src="js/abertura.js"></script>
   <script>
   // Abas do app: cada página do sistema abre numa aba desta mesma janela (como no navegador).
   (function () {
@@ -230,7 +251,48 @@
 
     setInterval(function () { abas.forEach(nomeDaPagina); }, 2000);  // o título da página pode mudar
 
-    window.abasApp = { abrir: abrir };
+    /** Guia passo a passo: abre a página do capítulo e começa nela (sem recarregar o que já está aberto). */
+    function guia(pagina, id) {
+      if (pagina) abrir(pagina);
+      var aba = ativa;
+      var tentativas = 0;
+      (function tentar() {
+        var g = null;
+        try { g = aba.quadro.contentWindow.guiaNT; } catch (e) { /* carregando */ }
+        if (g) { if (id) g.iniciar(id); else g.menu(); return; }
+        tentativas += 1;
+        if (tentativas < 60) { setTimeout(tentar, 150); return; }
+        if (!pagina) abrir('/painel.html?guia=menu');
+      })();
+    }
+    var elConvite = document.getElementById('convite');
+    function lembrar(chave) { try { localStorage.setItem(chave, '1'); } catch (e) { /* sem memória */ } }
+    function lembrado(chave) { try { return localStorage.getItem(chave) === '1'; } catch (e) { return true; } }
+    function abrirGuia() {
+      elConvite.hidden = true;
+      lembrar('guia-visto');
+      // Páginas sem guia (Ajustes, Formulário): o menu do guia abre no Painel
+      guia(ativa && (ativa.chave === 'painel' || ativa.chave === 'studio') ? null : '/painel.html');
+    }
+    document.getElementById('guia').addEventListener('click', abrirGuia);
+    document.getElementById('convite-ver').addEventListener('click', abrirGuia);
+    document.getElementById('convite-nao').addEventListener('click', function () { elConvite.hidden = true; lembrar('guia-visto'); });
+    function convidar() { if (!lembrado('guia-visto')) elConvite.hidden = false; }
+
+    window.abasApp = { abrir: abrir, guia: guia };
+
+    // Fim da animação de abertura: a 2ª parte (logo do Studio) toca aqui, com o Painel já carregando por baixo
+    var parametros = new URLSearchParams(location.search);
+    var abertura = parametros.get('abertura');
+    if (abertura) {
+      parametros.delete('abertura');
+      history.replaceState(null, '', location.pathname + '?' + parametros);  // recarregar não repete a animação
+    }
+    if (abertura === 'estudio' && window.Abertura) {
+      var figuras = {};
+      ['igreja', 'filmadora', 'monitor', 'foto', 'lampada'].forEach(function (n) { figuras[n] = 'assets/abertura/' + n + '.webp'; });
+      var tela = Abertura.criar({ comecar: 'estudio', imagens: figuras, aoFim: function () { tela.fechar(); setTimeout(convidar, 900); } });
+    } else setTimeout(convidar, 1500);
 
     // Começa com o Painel e, se pedida, a página de início (ex.: ?abrir=/operacao.html)
     var pedida = new URLSearchParams(location.search).get('abrir') || '/painel.html';

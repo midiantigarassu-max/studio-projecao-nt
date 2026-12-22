@@ -27,7 +27,7 @@ from datetime import datetime
 from http import HTTPStatus
 from urllib.parse import quote, unquote
 
-from . import sistema
+from . import holyrics, sistema
 
 ctx = None                      # preenchido por iniciar()
 trava = threading.RLock()
@@ -889,6 +889,7 @@ def mudou_aovivo():
     aovivo["aguardando"] = contar_aguardando()
     aovivo["reproducao"] = copy.deepcopy(projeto["prefs"]["reproducao"])
     publicar_aovivo()
+    holyrics.avisar()
 
 
 def atualizar_aovivo_por_edicao():
@@ -1594,6 +1595,9 @@ def r_comando_url(h):
     """Comandos por URL simples (GET), para o Holyrics (item API/URL), Stream Deck etc.
     Ex.: /api/projecao/comando?acao=projetar&slide=Visitantes  — só deste computador."""
     h.exigir_este_computador()
+    # Um site aberto no navegador deste PC não pode mexer na projeção (o Holyrics e o Stream Deck não mandam isto)
+    if (h.headers.get("Sec-Fetch-Site") or "").lower() in ("cross-site", "same-site"):
+        raise ctx.ErroPedido(HTTPStatus.FORBIDDEN, "Pedido bloqueado: veio de um site de fora do sistema.")
     q = h.consulta()
     dados = {}
     nome = (q.get("slide") or "").strip().casefold()
@@ -1927,6 +1931,7 @@ ROTAS = {
     ("GET", "/api/projecao/recepcao/listas"): r_listas_recepcao,
     ("GET", "/api/projecao/recepcao/nomes"): r_nomes_recepcao,
     ("POST", "/api/projecao/desligar"): r_desligar,
+    **holyrics.ROTAS,
 }
 
 ROTAS_DINAMICAS = [
@@ -1977,6 +1982,7 @@ def iniciar(contexto):
     aovivo["reproducao"] = copy.deepcopy(projeto["prefs"]["reproducao"])
     threading.Thread(target=rotina_de_salvamento, daemon=True).start()
     threading.Thread(target=rotina_operador, daemon=True).start()
+    holyrics.iniciar(ctx, no_ar=lambda: aovivo.get("conteudo"), sair=lambda: executar_comando("limpar", {}))
     threading.Thread(target=sincronizar_recepcao, daemon=True).start()
     verificar_vaivem()
 
@@ -1999,6 +2005,7 @@ def depois_de_ligar(instalar_auto=True):
 
 def encerrar():
     """Desligar o sistema: salva tudo e fecha a camada e o navegador da projeção."""
+    holyrics.encerrar()
     try:
         canal.publicar({"tipo": "encerrar"})
         time.sleep(0.3)

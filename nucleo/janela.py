@@ -5,16 +5,20 @@ Usa o pywebview com o motor do Windows (Microsoft Edge WebView2, que já vem no 
 Se não der (WebView2 faltando, modo script sem pywebview), o sistema volta a abrir no navegador.
 
   • Uma janela só: Painel, Studio, Recepção e ajustes abrem em abas (app.html), como no navegador.
-  • A janela aparece na hora, com "Abrindo…", enquanto o sistema termina de ligar.
+  • A janela aparece na hora, com a animação de abertura, enquanto o sistema termina de ligar.
   • Fechar a janela some para perto do relógio: o sistema continua ligado para os celulares.
     Para desligar: ícone perto do relógio › Desligar, ou no Painel.
   • Só a tela de projeção (se aberta por aqui) fica numa janela separada, para ir ao outro monitor.
 """
 
+import base64
 import json
 import os
 import threading
+import time
 from urllib.parse import quote, urlsplit
+
+from . import caminhos
 
 webview = None
 _principal = None
@@ -26,13 +30,45 @@ _ao_esconder = None    # avisa (ícone da bandeja) quando a janela vai para pert
 _saindo = False
 _base = None           # http://127.0.0.1:PORTA
 
-CARREGANDO = """<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><style>
+# Usada só se faltar algum arquivo da animação de abertura (js/abertura.js, assets/abertura)
+CARREGANDO_SIMPLES = """<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><style>
 html,body{margin:0;height:100%;background:#05070f;color:#e6ebff;font:15px "Segoe UI",system-ui,sans-serif}
-body{display:grid;place-items:center}div{text-align:center}
-i{display:block;width:34px;height:34px;margin:0 auto 18px;border:3px solid #24304f;border-top-color:#3b82f6;
-border-radius:50%;animation:g .8s linear infinite}@keyframes g{to{transform:rotate(360deg)}}
-p{margin:6px 0;color:#93a0c8}b{font-size:18px}
-</style></head><body><div><i></i><b>Studio de Projeção NT</b><p id="m">Abrindo…</p></div></body></html>"""
+body{display:grid;place-items:center;text-align:center}p{margin:6px 0;color:#93a0c8}b{font-size:18px}
+</style></head><body><div><b>Studio de Projeção NT</b><p id="m">Abrindo…</p></div></body></html>"""
+
+FIGURAS_ABERTURA = ("igreja", "filmadora", "monitor", "foto", "lampada")
+
+
+def pagina_abertura():
+    """Página da abertura (logo da igreja → logo do Studio, símbolo por símbolo). Vai inteira num HTML só, com as
+    figuras dentro, porque aparece ANTES de o servidor ligar."""
+    try:
+        figuras = {}
+        for nome in FIGURAS_ABERTURA:
+            with open(os.path.join(caminhos.PASTA_APP, "assets", "abertura", nome + ".webp"), "rb") as f:
+                figuras[nome] = "data:image/webp;base64," + base64.b64encode(f.read()).decode("ascii")
+        with open(os.path.join(caminhos.PASTA_APP, "js", "abertura.js"), encoding="utf-8") as f:
+            codigo = f.read().replace("</script", "<\\/script")
+    except OSError:
+        return CARREGANDO_SIMPLES
+    return ('<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;'
+            'background:#05070f;overflow:hidden}</style></head><body><script>' + codigo + '</script><script>'
+            'window.abertura=Abertura.criar({comecar:"igreja",imagens:' + json.dumps(figuras) + '});'
+            '</script></body></html>')
+
+
+def esperar_abertura(perguntar, dormir=time.sleep, limite=80):
+    """O sistema já ligou: espera um bom momento para trocar de página sem cortar a animação.
+    Devolve "estudio" (a 2ª parte continua em app.html, com o Painel carregando por baixo) ou "fim"."""
+    for _ in range(limite):  # no máximo ~8 s; nunca prende a abertura
+        try:
+            fase = perguntar()
+        except Exception:
+            return "fim"
+        if fase in ("estudio", "fim"):
+            return fase
+        dormir(0.1)
+    return "fim"
 
 
 def disponivel():
@@ -65,11 +101,11 @@ class Api:
         return True
 
 
-def _url_abas(url):
+def _url_abas(url, abertura=None):
     """http://127.0.0.1:8080/operacao.html -> http://127.0.0.1:8080/app.html?abrir=%2Foperacao.html"""
     p = urlsplit(url)
     pagina = (p.path or "/painel.html") + (f"?{p.query}" if p.query else "") + (f"#{p.fragment}" if p.fragment else "")
-    return f"{p.scheme}://{p.netloc}/app.html?abrir={quote(pagina, safe='')}"
+    return f"{p.scheme}://{p.netloc}/app.html?abrir={quote(pagina, safe='')}" + (f"&abertura={abertura}" if abertura else "")
 
 
 def _ao_fechar_principal():
@@ -164,14 +200,14 @@ def encerrar():
 
 
 def executar(esperar_url, pasta_dados, ao_esconder=None, maximizada=True):
-    """Mostra a janela NA HORA (tela "Abrindo…") e carrega as abas quando o sistema responder.
+    """Mostra a janela NA HORA (animação de abertura) e carrega as abas quando o sistema responder.
 
     esperar_url(): bloqueia até o sistema ligar e devolve a URL da página de início (ou None se falhou).
     Roda o laço das janelas (precisa ser na thread principal). Devolve quando tudo fechar.
     Lança exceção se o WebView2 não funcionar (quem chama volta para o navegador)."""
     global _ao_esconder, _principal
     _ao_esconder = ao_esconder
-    _principal = webview.create_window("Studio de Projeção NT", html=CARREGANDO, width=1320, height=860,
+    _principal = webview.create_window("Studio de Projeção NT", html=pagina_abertura(), width=1320, height=860,
                                        min_size=(760, 520), background_color="#05070f", js_api=Api(),
                                        maximized=maximizada, text_select=True)
     _principal.events.closing += _ao_fechar_principal
@@ -184,12 +220,14 @@ def executar(esperar_url, pasta_dados, ao_esconder=None, maximizada=True):
         url = esperar_url()
         if not url:
             try:
-                _principal.evaluate_js("document.getElementById('m').textContent="
-                                       "'Não foi possível ligar o sistema. Feche e abra de novo.'")
+                texto = json.dumps("Não foi possível ligar o sistema. Feche e abra de novo.")
+                _principal.evaluate_js(f"window.abertura ? abertura.avisar({texto}) : "
+                                       f"(document.getElementById('m').textContent = {texto})")
             except Exception:
                 pass
             return
-        _principal.load_url(_url_abas(url))
+        fase = esperar_abertura(lambda: _principal.evaluate_js("window.abertura ? abertura.pronto() : 'fim'"))
+        _principal.load_url(_url_abas(url, fase))
 
     # O motor do Edge guarda localStorage (preferências do Studio) nesta pasta, junto dos dados.
     perfil = os.path.join(pasta_dados, "janela-app")

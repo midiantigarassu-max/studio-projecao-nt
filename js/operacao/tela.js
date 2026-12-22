@@ -187,7 +187,7 @@ function montarLink(base) {
 }
 
 const COMANDOS_URL = [
-  ['projetar', 'Projetar'], ['alternar', 'Ocultar / mostrar'], ['limpar', 'Limpar'],
+  ['projetarOuSair', 'Projetar / sair'], ['projetar', 'Projetar'], ['alternar', 'Ocultar / mostrar'], ['limpar', 'Limpar'],
   ['proximo', 'Próximo'], ['anterior', 'Anterior'], ['pausarVideo', 'Pausar vídeo'],
 ];
 
@@ -195,7 +195,7 @@ function renderizarComandosUrl() {
   const base = `http://localhost:${E.porta || 8080}/api/projecao/comando?acao=`;
   const slide = E.projeto?.slides.find((s) => s.id === E.projeto.slideAtual);
   const linhas = COMANDOS_URL.map(([acao, nome]) => [nome, base + acao]);
-  if (slide) linhas.splice(1, 0, [`Projetar "${slide.nome}"`, `${base}projetar&slide=${encodeURIComponent(slide.nome)}`]);
+  if (slide) linhas.splice(2, 0, [`Projetar "${slide.nome}"`, `${base}projetar&slide=${encodeURIComponent(slide.nome)}`]);
   const lista = $('lista-comandos-url');
   // Só refaz quando muda (o slide atual ou a porta), e só se a janela de Configurações estiver aberta
   const chave = JSON.stringify(linhas);
