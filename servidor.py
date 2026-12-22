@@ -45,12 +45,13 @@ def _erro_na_tela(tipo, valor, tb):
             f.write("\n[ERRO]\n" + texto)
     except Exception:
         pass
-    msg = ("O sistema Boas-Vindas não conseguiu ligar.\n\n"
-           f"{tipo.__name__}: {valor}\n\n"
-           "Dê dois cliques em DIAGNOSTICO.bat para ver os detalhes, ou mande uma foto desta mensagem.")
+    dica = ("Feche esta mensagem, espere uns 10 segundos e abra o programa de novo.\n"
+            "Se continuar, mande uma foto desta mensagem." if getattr(sys, "frozen", False) else
+            "Dê dois cliques em DIAGNOSTICO.bat para ver os detalhes, ou mande uma foto desta mensagem.")
+    msg = f"O Studio de Projeção NT não conseguiu ligar.\n\n{tipo.__name__}: {valor}\n\n{dica}"
     try:
         import ctypes
-        ctypes.windll.user32.MessageBoxW(None, msg, "Boas-Vindas — erro", 0x10 | 0x40000)
+        ctypes.windll.user32.MessageBoxW(None, msg, "Studio de Projeção NT — erro", 0x10 | 0x40000)
     except Exception:
         print(texto)
 

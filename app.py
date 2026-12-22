@@ -20,11 +20,38 @@ Opções de linha de comando:
   --identificar JSON   (uso interno) mostra os números nos monitores
   --testar-janela ARQ  (uso interno, montagem) confere se a janela própria veio no .exe
   --esperar-pid N      (uso interno, depois de atualizar) espera o app antigo fechar
+  --ambiente-novo      (uso interno, depois de atualizar) já está na pasta temporária própria
 """
 
-import json
 import os
 import sys
+
+
+def reabrir_independente():
+    """Logo depois de atualizar: garante que este app não usa a pasta temporária do app ANTIGO.
+
+    O .exe se descompacta numa pasta temporária (_MEIxxxx). Aberto pelo próprio app (mesmo caminho), o
+    PyInstaller 6.9+ reaproveita a pasta de quem abriu, e ela é apagada quando o antigo fecha: aparecia
+    "No module named '_sqlite3'". Aqui o app se reabre com uma pasta só dele, antes de o antigo fechar.
+    Vale também quando quem atualizou foi uma versão antiga (que ainda abre do jeito errado).
+    Fica antes dos outros imports de propósito: depois que a pasta some, eles falham."""
+    if not getattr(sys, "frozen", False) or "--esperar-pid" not in sys.argv or "--ambiente-novo" in sys.argv:
+        return
+    try:
+        import subprocess
+        flags = 0x00000008 | 0x00000200 if sys.platform.startswith("win") else 0  # separado deste processo
+        subprocess.Popen([sys.executable, *sys.argv[1:], "--ambiente-novo"], close_fds=True, creationflags=flags,
+                         cwd=os.path.dirname(os.path.abspath(sys.executable)),
+                         env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"})
+    except Exception:
+        return  # não deu: segue neste mesmo processo
+    os._exit(0)
+
+
+if __name__ == "__main__":
+    reabrir_independente()
+
+import json
 import threading
 import time
 import urllib.request

@@ -193,12 +193,15 @@ def _instalar():
 
 def reiniciar(exe):
     """Abre o app novo (que espera este fechar e liberar a porta) e desliga este."""
-    args = [exe, "--esperar-pid", str(os.getpid()), "--sem-navegador", "--depois-de-atualizar"]
+    args = [exe, "--esperar-pid", str(os.getpid()), "--sem-navegador", "--depois-de-atualizar", "--ambiente-novo"]
     if "--pasta" in sys.argv:
         i = sys.argv.index("--pasta")
         args += sys.argv[i:i + 2]
     flags = 0x00000008 | 0x00000200 if caminhos.WINDOWS else 0  # DETACHED_PROCESS | NEW_PROCESS_GROUP
-    subprocess.Popen(args, close_fds=True, creationflags=flags, cwd=os.path.dirname(exe))
+    # RESET_ENVIRONMENT: o app novo usa uma pasta temporária SÓ DELE. Sem isto ele usava a deste app,
+    # que é apagada ao fechar (erro "No module named '_sqlite3'" depois de atualizar).
+    subprocess.Popen(args, close_fds=True, creationflags=flags, cwd=os.path.dirname(exe),
+                     env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"})
     time.sleep(0.8)
     ctx.desligar()
 

@@ -55,6 +55,9 @@ O app baixa, confere o arquivo (SHA-256), troca o .exe e reinicia em ~10 s. Para
 
 ---
 
+## 0.00000000 Versão 2.0.15: correção do erro ao atualizar
+- Corrigido o erro **"No module named '_sqlite3'"** (e "Failed to remove temporary directory") que podia aparecer logo depois de o programa se atualizar sozinho. Se aparecer numa versão anterior: clique em OK, espere uns 10 segundos e abra o programa de novo. Nenhum dado é perdido.
+
 ## 0.0000000 Versão 2.0.14: janela em tela cheia
 - O programa já abre com a janela **maximizada** (tela cheia) e volta assim quando é reaberto pelo ícone perto do relógio.
 
