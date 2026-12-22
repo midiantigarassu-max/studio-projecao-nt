@@ -1931,9 +1931,31 @@ def portas_candidatas():
     return [PORTA_CONFIG + i for i in range(11)]
 
 
+def porta_livre(porta):
+    """Ninguém usa esta porta? Resposta na hora. (Tentar CONECTAR numa porta vazia leva ~1,5 s no Windows;
+    com 11 portas, testadas duas vezes, a abertura do programa demorava mais de 30 s.)"""
+    # Os dois endereços: o Windows deixa ocupar 127.0.0.1 mesmo com outro programa em 0.0.0.0 (e vice-versa)
+    for endereco in ("0.0.0.0", "127.0.0.1"):
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            s.bind((endereco, porta))
+        except OSError:
+            return False
+        finally:
+            s.close()
+    return True
+
+
+class ServidorHTTP(ThreadingHTTPServer):
+    # No Windows, "reuse_address" deixaria dois programas na MESMA porta (cada pedido cairia num deles)
+    allow_reuse_address = not sys.platform.startswith("win")
+
+
 def achar_sistema_ligado():
     for p in portas_candidatas():
-        if ja_esta_ligado(p):
+        if not porta_livre(p) and ja_esta_ligado(p):
             return p
     return None
 
@@ -2035,7 +2057,7 @@ def main():
     endereco = "127.0.0.1" if SO_ESTE_COMPUTADOR else "0.0.0.0"
     for p in portas_candidatas():
         try:
-            servidor_http = ThreadingHTTPServer((endereco, p), Manipulador)
+            servidor_http = ServidorHTTP((endereco, p), Manipulador)
             PORTA = p
             break
         except OSError:

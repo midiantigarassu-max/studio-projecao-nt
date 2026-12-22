@@ -89,8 +89,40 @@ def _candidatas_comuns():
             yield os.path.join(r, n, n)  # zip extraído dentro de uma pasta com o mesmo nome
 
 
+TEXTO_ESCOLHER = ("Escolha a PASTA DOS DADOS do sistema.\n\n"
+                  "• Se você já usava o sistema: escolha a pasta antiga (a que tem a pasta 'dados').\n"
+                  "• Se é a primeira vez: crie/escolha uma pasta vazia, por exemplo C:\\StudioProjecaoNT.")
+
+
+def _perguntar_pasta_windows():
+    """No .exe: a janela de pastas do próprio Windows (sem o Tcl/Tk, que deixava a abertura lenta)."""
+    import clr
+    clr.AddReference("System.Windows.Forms")
+    from System.Threading import ApartmentState, Thread, ThreadStart
+    from System.Windows.Forms import DialogResult, FolderBrowserDialog
+    escolha = []
+
+    def perguntar():
+        d = FolderBrowserDialog()
+        d.Description = TEXTO_ESCOLHER
+        d.ShowNewFolderButton = True
+        if d.ShowDialog() == DialogResult.OK:
+            escolha.append(str(d.SelectedPath))
+
+    t = Thread(ThreadStart(perguntar))
+    t.SetApartmentState(ApartmentState.STA)
+    t.Start()
+    t.Join()
+    return os.path.normpath(escolha[0]) if escolha else None
+
+
 def _perguntar_pasta():
     """Janela do Windows para escolher a pasta de dados (primeira vez)."""
+    if EH_EXE:
+        try:
+            return _perguntar_pasta_windows()
+        except Exception:
+            return None
     try:
         import tkinter as tk
         from tkinter import filedialog, messagebox
@@ -99,12 +131,7 @@ def _perguntar_pasta():
     raiz = tk.Tk()
     raiz.withdraw()
     raiz.attributes("-topmost", True)
-    messagebox.showinfo(
-        "Studio de Projeção NT",
-        "Escolha a PASTA DOS DADOS do sistema.\n\n"
-        "• Se você já usava o sistema: escolha a pasta antiga (a que tem a pasta 'dados').\n"
-        "• Se é a primeira vez: crie/escolha uma pasta vazia, por exemplo C:\\StudioProjecaoNT.",
-        parent=raiz)
+    messagebox.showinfo("Studio de Projeção NT", TEXTO_ESCOLHER, parent=raiz)
     pasta = filedialog.askdirectory(title="Pasta dos dados do Studio de Projeção NT", mustexist=False, parent=raiz)
     raiz.destroy()
     return os.path.normpath(pasta) if pasta else None

@@ -14,11 +14,58 @@ try:
 except Exception:
     pass
 
-import tkinter as tk
+SEGUNDOS = 3.5
 
 
-def main():
-    telas = json.loads(sys.argv[1]) if len(sys.argv) > 1 else []
+def _texto(t):
+    return f"{t.get('rotulo') or 'Monitor'} · {t['largura']}×{t['altura']}" + (" · PRINCIPAL" if t.get("principal") else "")
+
+
+def mostrar_windows(telas):
+    """No .exe: janelas do próprio Windows (Windows Forms, que já vem por causa da janela do app).
+    Assim o .exe não carrega o Tcl/Tk: eram ~900 arquivos descompactados a cada abertura."""
+    import clr
+    clr.AddReference("System.Windows.Forms")
+    clr.AddReference("System.Drawing")
+    from System.Drawing import Color, ContentAlignment, Font, FontStyle, GraphicsUnit, Point, Size
+    from System.Windows.Forms import (Application, DockStyle, Form, FormBorderStyle, FormStartPosition, Label, Padding,
+                                      Timer)
+    formas = []
+    for t in telas:
+        f = Form()
+        f.FormBorderStyle = getattr(FormBorderStyle, "None")
+        f.StartPosition = FormStartPosition.Manual
+        f.ShowInTaskbar = False
+        f.TopMost = True
+        f.Size = Size(520, 330)
+        f.Location = Point(t["x"] + (t["largura"] - 520) // 2, t["y"] + (t["altura"] - 330) // 2)
+        f.BackColor = Color.FromArgb(37, 99, 235)
+        f.Padding = Padding(4)
+        numero, detalhe = Label(), Label()
+        for r, texto, tamanho, cor in ((numero, str(t["indice"]), 160, Color.White),
+                                       (detalhe, _texto(t), 22, Color.FromArgb(191, 219, 254))):
+            r.Text = texto
+            r.Font = Font("Segoe UI", float(tamanho), FontStyle.Bold, GraphicsUnit.Pixel)
+            r.ForeColor = cor
+            r.BackColor = Color.FromArgb(14, 21, 38)
+            r.TextAlign = ContentAlignment.MiddleCenter
+            r.AutoSize = False
+        detalhe.Height = 70
+        detalhe.Dock = DockStyle.Bottom
+        numero.Dock = DockStyle.Fill
+        f.Controls.Add(numero)
+        f.Controls.Add(detalhe)
+        f.Show()
+        formas.append(f)
+    relogio = Timer()
+    relogio.Interval = int(SEGUNDOS * 1000)
+    relogio.Tick += lambda *_: Application.Exit()
+    relogio.Start()
+    Application.Run()
+
+
+def mostrar_tk(telas):
+    import tkinter as tk
     raiz = tk.Tk()
     raiz.withdraw()
     for t in telas:
@@ -32,12 +79,16 @@ def main():
         w.configure(bg="#0e1526", highlightthickness=4, highlightbackground="#2563eb")
         tk.Label(w, text=str(t["indice"]), fg="#ffffff", bg="#0e1526",
                  font=("Segoe UI", 120, "bold")).pack(pady=(10, 0))
-        detalhe = f"{t.get('rotulo') or 'Monitor'} · {t['largura']}×{t['altura']}"
-        if t.get("principal"):
-            detalhe += " · PRINCIPAL"
-        tk.Label(w, text=detalhe, fg="#bfdbfe", bg="#0e1526", font=("Segoe UI", 16, "bold")).pack()
-    raiz.after(3500, raiz.destroy)
+        tk.Label(w, text=_texto(t), fg="#bfdbfe", bg="#0e1526", font=("Segoe UI", 16, "bold")).pack()
+    raiz.after(int(SEGUNDOS * 1000), raiz.destroy)
     raiz.mainloop()
+
+
+def main():
+    telas = json.loads(sys.argv[1]) if len(sys.argv) > 1 else []
+    if not telas:
+        return
+    (mostrar_windows if getattr(sys, "frozen", False) else mostrar_tk)(telas)
 
 
 if __name__ == "__main__":

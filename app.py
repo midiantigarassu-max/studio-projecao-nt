@@ -57,6 +57,9 @@ import time
 import urllib.request
 
 
+INICIO = time.perf_counter()  # para anotar no registro quanto a abertura demorou
+
+
 def esperar_processo(pid, limite=30):
     """Espera o app antigo fechar (para a porta ficar livre) — usado logo depois de atualizar."""
     fim = time.time() + limite
@@ -117,33 +120,42 @@ def icone_na_bandeja(servidor, ao_desligar=None):
     return icone
 
 
-def criar_atalho_na_area_de_trabalho(servidor):
-    """Na 1ª vez do .exe: atalho "Studio de Projeção NT" na área de trabalho apontando para o .exe
-    (abre direto, sem .bat e sem janela preta). Não mexe em atalhos que já existem."""
+def arrumar_atalhos(servidor):
+    """Uma vez só, no .exe: cria o atalho "Studio de Projeção NT" na área de trabalho e conserta os atalhos
+    ANTIGOS deste sistema que apontavam para um .bat (eram eles que piscavam a janela preta do CMD).
+    Só mexe em atalho cujo alvo é o INICIAR.bat/INICIAR_SISTEMA.bat de uma pasta deste sistema (com o servidor.py)."""
     if not sys.platform.startswith("win") or not getattr(sys, "frozen", False):
         return
     try:
-        if servidor.ler_cfg("atalho_area_de_trabalho") == "feito":
+        if servidor.ler_cfg("atalhos_sem_cmd") == "feito":
             return
         import base64
         import subprocess
         script = (
-            "$d=[Environment]::GetFolderPath('Desktop');"
-            "$l=Join-Path $d ('Studio de Proje'+[char]0x00E7+[char]0x00E3+'o NT.lnk');"
-            "if(-not (Test-Path -LiteralPath $l)){"
-            "$s=(New-Object -ComObject WScript.Shell).CreateShortcut($l);"
-            "$s.TargetPath=$env:STUDIO_NT_EXE;$s.WorkingDirectory=(Split-Path -Parent $env:STUDIO_NT_EXE);"
-            "$s.IconLocation=$env:STUDIO_NT_EXE+',0';$s.Description='Studio de Projecao NT';$s.Save()}"
+            "$e=$env:STUDIO_NT_EXE;$s=New-Object -ComObject WScript.Shell;"
+            "function P($c){$c.TargetPath=$e;$c.Arguments='';$c.WorkingDirectory=(Split-Path -Parent $e);"
+            "$c.IconLocation=$e+',0';$c.WindowStyle=1;$c.Save()};"
+            "$n='Studio de Proje'+[char]0x00E7+[char]0x00E3+'o NT.lnk';$d=[Environment]::GetFolderPath('Desktop');"
+            "$pastas=@($d,[Environment]::GetFolderPath('Programs'),[Environment]::GetFolderPath('Startup'),"
+            "(Join-Path $env:APPDATA 'Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar'));"
+            "foreach($p in $pastas){if($p -and (Test-Path -LiteralPath $p)){"
+            "Get-ChildItem -LiteralPath $p -Filter *.lnk -ErrorAction SilentlyContinue|ForEach-Object{"
+            "try{$c=$s.CreateShortcut($_.FullName);$a=$c.TargetPath;"
+            "if($a -match '\\\\(INICIAR|INICIAR_SISTEMA)\\.bat$' -and (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $a) 'servidor.py')))"
+            "{P $c}}catch{}}}};"
+            "$l=Join-Path $d $n;if(-not (Test-Path -LiteralPath $l)){$c=$s.CreateShortcut($l);"
+            "$c.Description='Studio de Projecao NT';P $c}"
         )
         codificado = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
-        subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                        "-EncodedCommand", codificado],
-                       env={**os.environ, "STUDIO_NT_EXE": sys.executable}, creationflags=0x08000000,  # sem janela
-                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
-        servidor.gravar_cfg("atalho_area_de_trabalho", "feito")
+        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                            "-EncodedCommand", codificado],
+                           env={**os.environ, "STUDIO_NT_EXE": sys.executable}, creationflags=0x08000000,  # sem janela
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+        if r.returncode == 0:
+            servidor.gravar_cfg("atalhos_sem_cmd", "feito")
     except Exception as e:
         try:
-            servidor.registrar(f"Não criou o atalho na área de trabalho ({e}).")
+            servidor.registrar(f"Não arrumou os atalhos da área de trabalho ({e}).")
         except Exception:
             pass
 
@@ -250,7 +262,11 @@ def main():
         for _ in range(600):
             if servidor.servidor_http is not None and servidor.ja_esta_ligado(servidor.PORTA):
                 pronto["url"] = servidor.endereco_local(pagina)
-                threading.Thread(target=criar_atalho_na_area_de_trabalho, args=(servidor,), daemon=True).start()
+                servidor.registrar(f"Abertura: sistema pronto em {time.perf_counter() - INICIO:.1f} s.")
+                # Bem depois de abrir, para não pesar a abertura
+                atalhos = threading.Timer(20, arrumar_atalhos, args=(servidor,))
+                atalhos.daemon = True
+                atalhos.start()
                 return pronto["url"]
             if not t.is_alive():
                 return None

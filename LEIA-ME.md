@@ -55,6 +55,11 @@ O app baixa, confere o arquivo (SHA-256), troca o .exe e reinicia em ~10 s. Para
 
 ---
 
+## 0.0000000000 Versão 2.0.17: abertura rápida e sem CMD
+- O programa **abre muito mais rápido**: ele perdia mais de 30 segundos testando portas vazias, uma por uma, antes de mostrar a janela. Também descompacta ~900 arquivos a menos a cada abertura.
+- Atalhos **antigos** da área de trabalho, do menu Iniciar e da barra de tarefas que apontavam para o `INICIAR.bat`/`INICIAR_SISTEMA.bat` (e piscavam a janela preta do CMD) passam a abrir o aplicativo direto.
+- O tempo de cada abertura fica anotado em `dados\registro.log` ("Abertura: sistema pronto em … s").
+
 ## 0.000000000 Versão 2.0.16: Holyrics, guia animado e abertura
 - **Sincronizar com o Holyrics** (Studio › ⚙ Configurações › Link e Holyrics): ao projetar os nomes, a letra do Holyrics sai de baixo e volta depois; e os nomes podem sair sozinhos quando entrar outra música ou versículo. Veja "Usar junto com o Holyrics".
 - **Atalho no Holyrics**: endereço **Projetar / sair**, para um único botão no Holyrics colocar e tirar os nomes.

@@ -37,7 +37,8 @@ a = Analysis(
     hiddenimports=["nucleo.identificar_telas", "nucleo.janela", "nucleo.recuperar", "qrcodigo", "pystray._win32",
                    "PIL.Image", "webview", "webview.platforms.edgechromium", "webview.platforms.winforms", "clr"]
                   + extras_hidden,
-    excludes=["pydoc", "test"],
+    # Tcl/Tk fora: eram ~900 arquivos descompactados a cada abertura (as janelinhas usam o próprio Windows)
+    excludes=["pydoc", "test", "tkinter", "_tkinter", "PIL.ImageTk"],
     noarchive=False,
 )
 pyz = PYZ(a.pure)
