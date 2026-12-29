@@ -144,7 +144,7 @@ $('desligar').addEventListener('click', async () => {
 carregar();
 iniciarAtualizacao({ cartao: document.getElementById('pn-app') });
 iniciarNuvem(document.getElementById('pn-nuvem'), (info) => {
-  linkNuvem = info.ligada ? `${info.endereco}/` : '';
+  linkNuvem = info.ligada ? `${info.link}/` : '';
   mostrarQr(modoQr);
 });
 iniciarRecuperar(document.getElementById('pn-recuperar'));

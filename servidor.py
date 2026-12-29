@@ -834,7 +834,7 @@ def status(h):
         "enderecoRecepcao": endereco_recepcao() if este else None,
         # Para o celular mostrar a qual computador está ligado
         "computador": info_computador(),
-        "enderecoNuvem": nuvem.endereco() if este and nuvem.ligada() else None,
+        "enderecoNuvem": nuvem.link_publico() if este and nuvem.ligada() else None,
     })
 
 

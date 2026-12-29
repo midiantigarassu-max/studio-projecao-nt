@@ -55,6 +55,9 @@ O app baixa, confere o arquivo (SHA-256), troca o .exe e reinicia em ~10 s. Para
 
 ---
 
+## 0.00000000000 Versão 2.0.18: link mais curto
+- O QR Code e o link do Painel, e o botão "Abrir pela internet" do celular, agora usam **visitantes.pages.dev**. O endereço antigo (**cadastrar-recepcao.pages.dev**) continua funcionando, com os mesmos visitantes e senhas.
+
 ## 0.0000000000 Versão 2.0.17: abertura rápida e sem CMD
 - O programa **abre muito mais rápido**: ele perdia mais de 30 segundos testando portas vazias, uma por uma, antes de mostrar a janela. Também descompacta ~900 arquivos a menos a cada abertura.
 - Atalhos **antigos** da área de trabalho, do menu Iniciar e da barra de tarefas que apontavam para o `INICIAR.bat`/`INICIAR_SISTEMA.bat` (e piscavam a janela preta do CMD) passam a abrir o aplicativo direto.
@@ -146,7 +149,7 @@ e assumem sozinhos quando o principal desligar (em até 30 s). Para trocar na ho
 
 ## 0.1 NOVO: link da recepção pela internet (nuvem)
 
-**Link para a equipe:** `https://cadastrar-recepcao.pages.dev` — funciona no Wi-Fi ou nos dados móveis.
+**Link para a equipe:** `https://visitantes.pages.dev` (ou o antigo, `https://cadastrar-recepcao.pages.dev`: é o mesmo app, com os mesmos dados) — funciona no Wi-Fi ou nos dados móveis.
 
 - Os nomes vão para a **nuvem** (Cloudflare) e o PC busca a cada 5 segundos → slides e Studio.
 - PC **desligado**? Pode cadastrar: fica guardado na nuvem e entra sozinho quando o programa abrir

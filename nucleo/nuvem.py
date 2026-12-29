@@ -35,6 +35,9 @@ import urllib.request
 from datetime import date, datetime, timedelta, timezone
 
 ENDERECO_PADRAO = "https://cadastrar-recepcao.pages.dev"
+# Link curto que a equipe usa (QR Code e botões). É outro site com o MESMO app e o MESMO banco D1.
+# A sincronização do PC continua no ENDERECO_PADRAO: lá ainda vale a chave antiga (CHAVE_PC).
+LINK_PUBLICO = "https://visitantes.pages.dev"
 # Reserva (mesmo banco D1): usada se o endereço principal falhar
 ENDERECOS_RESERVA = ["https://cadastrar-recepcao.midiant-igarassu.workers.dev"]
 INTERVALO = 5          # segundos entre sincronizações
@@ -58,6 +61,12 @@ _ultimo_hash_listas = {"h": None, "em": 0}
 def endereco():
     # STUDIO_NT_NUVEM_ENDERECO: testes apontam para uma nuvem de teste desde o 1º segundo
     return (os.environ.get("STUDIO_NT_NUVEM_ENDERECO") or S.ler_cfg("nuvem_endereco") or ENDERECO_PADRAO).rstrip("/")
+
+
+def link_publico():
+    """Endereço para mostrar às pessoas. Se o PC usa uma nuvem própria (configurada à mão), mostra a dela."""
+    atual = endereco()
+    return LINK_PUBLICO if atual == ENDERECO_PADRAO else atual
 
 
 _endereco_ok = {"url": None}
@@ -226,7 +235,7 @@ def info():
         e["vinculo"] = {k: v for k, v in e["vinculo"].items() if k != "adminSal"}
     c = chave()
     segredo, tipo = credencial() if S else (None, None)
-    return {**e, "ligada": ligada(), "configurada": bool(segredo), "modo": tipo or "nenhum", "endereco": endereco(),
+    return {**e, "ligada": ligada(), "configurada": bool(segredo), "modo": tipo or "nenhum", "endereco": endereco(), "link": link_publico(),
             "pcNome": socket.gethostname(), "chaveFinal": c[-4:] if c else "",
             "chaveDoAmbiente": bool(os.environ.get("STUDIO_NT_CHAVE_NUVEM"))}
 

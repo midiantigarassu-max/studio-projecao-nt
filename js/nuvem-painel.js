@@ -103,7 +103,7 @@ function render() {
   else topo = status('ambar', info.erro ? `Sem conexão com a nuvem: ${info.erro}` : 'Conectando…');
   caixa.replaceChildren(...[
     topo,
-    el('p', { class: 'cartao__sub' }, 'Link para mandar à equipe: ', el('a', { href: `${info.endereco}/`, target: '_blank', rel: 'noopener' }, `${info.endereco}/`)),
+    el('p', { class: 'cartao__sub' }, 'Link para mandar à equipe: ', el('a', { href: `${info.link}/`, target: '_blank', rel: 'noopener' }, `${info.link}/`)),
     info.ligada && info.vinculo ? blocoVincular() : null,
     info.espera ? el('div', { class: 'nv-acoes' }, el('button', { type: 'button', class: 'botao', onclick: () => {
       if (confirm(`Fazer ESTE computador receber os cadastros agora? O PC "${info.espera.nome}" passa a esperar.`)) acao('/api/nuvem/assumir', {});
